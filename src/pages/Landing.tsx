@@ -1,88 +1,240 @@
-import { useNavigate, Link } from 'react-router-dom';
-import { useState } from 'react';
-import { Logo } from '../components/Shell';
+import '@fontsource-variable/inter-tight/index.css';
+import '@fontsource-variable/jetbrains-mono/index.css';
+import '@fontsource/departure-mono/latin-400.css';
+import '../landing/landing.css';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Heatmap, HeatmapLegend } from '../components/Heatmap';
-import { Button, ErrorBox, LinkButton, ModeBadge, Panel, Stat } from '../components/ui';
+import { ErrorBox, ModeBadge, Panel, Stat } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { pct } from '../lib/format';
 import { useApi } from '../lib/hooks';
-import type { HeatmapResponse, RunAggregates, RunLabel, WorkspaceSummary } from '../lib/types';
+import type { HeatmapResponse, RunLabel, WorkspaceSummary } from '../lib/types';
+import { Workflow } from '../landing/Workflow';
+import { CountUp, Marks, useReveal } from '../landing/hooks';
+import { CubeCluster, HatchCircle, IsoChip } from '../landing/IsoArt';
+import { Halftone } from '../landing/Halftone';
+import { Hero, Nav, OxLogo, Trust } from '../landing/Shell';
 
-const MODELS = [
-  ['Claude', 'Anthropic'],
-  ['GPT', 'OpenAI'],
-  ['Gemini', 'Google'],
-  ['DeepSeek', 'DeepSeek'],
-  ['Kimi', 'Moonshot AI'],
-  ['Qwen', 'Alibaba'],
+interface Dash {
+  workspaces: WorkspaceSummary[];
+}
+const GITHUB = 'https://github.com/kaushikkr-dev092005/windtunnel-ax';
+
+const STATS = [
+  { n: 6, hot: false, t: 'Model families', d: 'One documentation snapshot, the same task, sandbox and limits for each.' },
+  { n: 15, hot: false, t: 'Failure categories', d: 'Every finding carries the passage and line it came from.' },
+  { n: 0, hot: true, t: 'LLM judges', d: 'Pass or fail comes from sandbox responses and the API contract.' },
+  { n: 1, hot: true, t: 'Changed sentence', d: 'Is enough to run a controlled before-and-after experiment.' },
+];
+
+function Problem() {
+  return (
+    <section className="lp-dark" aria-labelledby="problem-h">
+      <div className="lp-row" data-n="05">
+        <div className="lp-frame lp-pad" style={{ paddingBottom: 48 }}>
+          <div className="lp-eyebrow" data-reveal>
+            <i aria-hidden /> The problem
+          </div>
+          <h2 id="problem-h" className="lp-h2" data-reveal style={{ marginTop: 22, maxWidth: '18ch', ['--i' as string]: 1 }}>
+            Which sentence sent the agent the wrong way?
+          </h2>
+        </div>
+        <div className="lp-frame lp-inset">
+          <div className="lp-statgrid">
+            {STATS.map((s, i) => (
+              <div key={s.t} className="lp-stat" data-reveal style={{ ['--i' as string]: i }}>
+                <div className={`lp-num${s.hot ? ' hot' : ''}`}>
+                  <CountUp to={s.n} />
+                </div>
+                <div>
+                  <h3 className="lp-h3">{s.t}</h3>
+                  <p>{s.d}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="lp-row" data-n="06" style={{ marginTop: 56 }}>
+        <div className="lp-frame lp-inset">
+          <div className="lp-result" style={{ borderTop: '1px solid var(--hair)' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 22 }}>
+              <div className="lp-eyebrow" data-reveal>
+                <i aria-hidden /> With WindTunnel
+              </div>
+              <h2 className="lp-h2" data-reveal style={{ ['--i' as string]: 1 }}>
+                Fix one sentence, re-run the <span className="px">identical</span> experiment.
+              </h2>
+              <p className="lp-lede" data-reveal style={{ ['--i' as string]: 2 }}>
+                Review proposed patches, save an immutable version, and run the exact same scenarios again. Compare success rate, regressions and cost.
+              </p>
+              <div data-reveal style={{ ['--i' as string]: 3 }}>
+                <a href="#example" className="lp-btn solid">
+                  See an example report <span className="arr" aria-hidden>→</span>
+                </a>
+              </div>
+            </div>
+            <div className="art">
+              <Marks />
+              <CubeCluster />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div style={{ height: 56 }} />
+    </section>
+  );
+}
+
+function Blueprint() {
+  return (
+    <section className="lp-mono" aria-labelledby="tunnel-h">
+      <div className="lp-row" data-n="07">
+        <div className="lp-frame">
+          <div className="lp-blue">
+            <div className="l">
+              <div>
+                <div className="lp-eyebrow" data-reveal>
+                  <i aria-hidden /> Fig. 01 · the wind tunnel
+                </div>
+                <h2 id="tunnel-h" className="lp-h2" data-reveal style={{ marginTop: 22, fontWeight: 500, ['--i' as string]: 1 }}>
+                  The wind tunnel
+                </h2>
+                <ol className="lp-annot" data-reveal style={{ ['--i' as string]: 2 }}>
+                  <li>
+                    <b>A</b>
+                    <div>
+                      <strong>Documentation</strong>
+                      <span>One immutable version, identical for every agent.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <b>B</b>
+                    <div>
+                      <strong>Real API sandbox</strong>
+                      <span>auth · headers · schemas · pagination · rate limits, with actual HTTP validation.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <b>C</b>
+                    <div>
+                      <strong>Deterministic verdict</strong>
+                      <span>pass / fail per assertion, failure taxonomy, evidence-linked.</span>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+              <div className="lp-pill-row" data-reveal style={{ ['--i' as string]: 3 }}>
+                <a href="#how" className="lp-btn solid">
+                  How it works <span className="arr" aria-hidden>→</span>
+                </a>
+                <a href="#measures" className="lp-textlink">
+                  What it measures <span className="arr" aria-hidden>↗</span>
+                </a>
+              </div>
+            </div>
+            <div className="r" style={{ position: 'relative' }}>
+              <Marks />
+              <HatchCircle />
+              <div style={{ position: 'relative', width: '100%', display: 'grid', placeItems: 'center' }}>
+                <IsoChip />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const STEPS = [
+  ['01', 'Ingest', 'URL, llms.txt, Markdown, OpenAPI or pasted text. Endpoints, auth, headers, pagination and errors are extracted with line-level source evidence.'],
+  ['02', 'Run', 'Each model gets the same snapshot, task, tools and limits. They cannot see each other. Every API call is executed against a deterministic sandbox.'],
+  ['03', 'Diagnose', 'A deterministic evaluator scores each assertion. Failures are classified, and attributed to documentation only when the evidence supports it.'],
+  ['04', 'Repair and re-run', 'Review proposed patches, save an immutable version, and run the exact same scenarios again. Compare success rate, regressions and cost.'],
 ] as const;
 
-function Tunnel() {
+function How() {
   return (
-    <svg viewBox="0 0 960 300" className="w-full" role="img" aria-label="One documentation snapshot flows through six independent model agents into a deterministic API sandbox and evaluator.">
-      <defs>
-        <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M0 0L8 4L0 8z" fill="#35e0d0" />
-        </marker>
-      </defs>
-      <rect x="10" y="110" width="150" height="80" fill="#111315" stroke="#2a2f33" />
-      <text x="85" y="142" textAnchor="middle" fill="#ece7dd" fontSize="13" fontWeight="600">Documentation</text>
-      <text x="85" y="162" textAnchor="middle" fill="#8a9096" fontSize="10" fontFamily="ui-monospace,monospace">one immutable version</text>
-      {MODELS.map(([n, p], i) => {
-        const y = 12 + i * 46;
-        return (
-          <g key={n}>
-            <path d={`M160 150 C 215 150, 215 ${y + 20}, 270 ${y + 20}`} stroke="#35e0d0" strokeOpacity="0.55" fill="none" markerEnd="url(#arr)" />
-            <rect x="274" y={y} width="170" height="40" fill="#0d0f10" stroke="#2a2f33" />
-            <text x="288" y={y + 18} fill="#ece7dd" fontSize="12" fontWeight="600">{n}</text>
-            <text x="288" y={y + 32} fill="#8a9096" fontSize="9" fontFamily="ui-monospace,monospace">{p}</text>
-            <path d={`M444 ${y + 20} C 500 ${y + 20}, 500 150, 556 150`} stroke="#35e0d0" strokeOpacity="0.55" fill="none" markerEnd="url(#arr)" />
-          </g>
-        );
-      })}
-      <rect x="560" y="95" width="170" height="110" fill="#111315" stroke="#35e0d0" strokeOpacity="0.6" />
-      <text x="645" y="130" textAnchor="middle" fill="#ece7dd" fontSize="13" fontWeight="600">Real API sandbox</text>
-      <text x="645" y="150" textAnchor="middle" fill="#8a9096" fontSize="10" fontFamily="ui-monospace,monospace">auth · headers · schemas</text>
-      <text x="645" y="166" textAnchor="middle" fill="#8a9096" fontSize="10" fontFamily="ui-monospace,monospace">pagination · rate limits</text>
-      <text x="645" y="188" textAnchor="middle" fill="#35e0d0" fontSize="10" fontFamily="ui-monospace,monospace">actual HTTP validation</text>
-      <path d="M730 150 H 790" stroke="#35e0d0" strokeOpacity="0.55" markerEnd="url(#arr)" />
-      <rect x="794" y="95" width="156" height="110" fill="#111315" stroke="#f2b441" strokeOpacity="0.6" />
-      <text x="872" y="130" textAnchor="middle" fill="#ece7dd" fontSize="13" fontWeight="600">Deterministic verdict</text>
-      <text x="872" y="150" textAnchor="middle" fill="#8a9096" fontSize="10" fontFamily="ui-monospace,monospace">pass / fail per assertion</text>
-      <text x="872" y="166" textAnchor="middle" fill="#8a9096" fontSize="10" fontFamily="ui-monospace,monospace">failure taxonomy</text>
-      <text x="872" y="188" textAnchor="middle" fill="#f2b441" fontSize="10" fontFamily="ui-monospace,monospace">evidence-linked</text>
-    </svg>
+    <section id="how" className="wf-section" aria-labelledby="how-h">
+      <span className="wf-blob a" aria-hidden />
+      <span className="wf-blob b" aria-hidden />
+      <div className="lp-row">
+        <div className="wf-head" data-reveal>
+          <div className="lp-eyebrow" style={{ justifyContent: 'center' }}>
+            <i aria-hidden /> Workflow
+          </div>
+        </div>
+        <div data-reveal style={{ ['--i' as string]: 1 }}>
+          <Workflow />
+        </div>
+      </div>
+      <div className="lp-row wf-steps">
+        <ol className="lp-steps" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {STEPS.map(([n, t, d], i) => (
+            <li key={n} className="lp-step" data-reveal style={{ ['--i' as string]: i }}>
+              <div className="n" aria-hidden>{n}</div>
+              <h3 className="lp-h3">
+                <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Step {n}: </span>
+                {t}
+              </h3>
+              <p>{d}</p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+function Measures() {
+  return (
+    <section id="measures" aria-labelledby="measures-h">
+      <div className="lp-row" data-n="10">
+        <div className="lp-frame lp-pad" style={{ paddingBottom: 40 }}>
+          <div className="lp-eyebrow" data-reveal>
+            <i aria-hidden /> Honest scope
+          </div>
+          <h2 id="measures-h" className="lp-h2" data-reveal style={{ marginTop: 20, maxWidth: '20ch', ['--i' as string]: 1 }}>
+            What this measures, and what it <span className="px">does not</span>
+          </h2>
+        </div>
+        <div className="lp-frame">
+          <div className="lp-cols3">
+            <div data-reveal>
+              <b>01 / NOT TRIVIA</b>
+              <h3 className="lp-h3">Documentation, not trivia</h3>
+              <p>Models cannot be stripped of what they already know. Agents must cite documentation passages for each request and declare assumptions, and the documentation is declared their evidence source. The score reflects how reliably they use the text you give them.</p>
+            </div>
+            <div data-reveal style={{ ['--i' as string]: 1 }}>
+              <b>02 / NO LLM JUDGE</b>
+              <h3 className="lp-h3">Deterministic verdicts</h3>
+              <p>Pass/fail comes from real sandbox responses and ground truth in the contract. No language model decides whether an agent succeeded. A failure is only called a documentation defect when the docs demonstrably disagree with the contract.</p>
+            </div>
+            <div data-reveal style={{ ['--i' as string]: 2 }}>
+              <b>03 / LABELLED</b>
+              <h3 className="lp-h3">No invented results</h3>
+              <p>Results are marked LIVE (real inference), SIMULATED (scripted, not a model) or DEMO (sample fixtures). A model without credentials shows as unavailable, never as a success.</p>
+              <div className="lp-tagrow">
+                <span className="lp-tag live">Live</span>
+                <span className="lp-tag sim">Simulated</span>
+                <span className="lp-tag demo">Demo</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
-function TrySentence() {
-  const nav = useNavigate();
-  const [busy, setBusy] = useState(false);
-  const go = async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ workspaceId: string; versionId: string }>('/api/demo/seed', { method: 'POST' });
-      nav(`/app/p/${r.workspaceId}/experiment/new?version=${r.versionId}`);
-    } catch {
-      nav('/app');
-    }
-  };
-  return (
-    <Button onClick={() => void go()} disabled={busy}>
-      {busy ? 'Preparing…' : 'Change one sentence'}
-    </Button>
-  );
-}
-
-function ExampleReport() {
-  const dash = useApi<{ workspaces: WorkspaceSummary[] }>('/api/dashboard');
-  const demo = dash.data?.workspaces.find((w) => w.is_demo && w.latest_run_id);
-  const heat = useApi<HeatmapResponse>(demo?.latest_run_id ? `/api/runs/${demo.latest_run_id}/heatmap?rows=scenario` : null);
+function ExampleReport({ dash }: { dash: Dash | null }) {
+  const demo = dash?.workspaces.find((w) => w.is_demo && w.latest_run_id);
+  const heat = useApi<HeatmapResponse>(demo?.latest_run_id ? `/api/runs/${demo.latest_run_id}/heatmap?rows=scenario` : null, { anonymous: true });
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
-  const agg: RunAggregates | null | undefined = demo?.latest_aggregates;
-
+  const agg = demo?.latest_aggregates;
   const open = async () => {
     setBusy(true);
     setErr(null);
@@ -94,7 +246,6 @@ function ExampleReport() {
       setBusy(false);
     }
   };
-
   return (
     <Panel
       title="Example report · AcmePay Sandbox API (fictional)"
@@ -123,9 +274,9 @@ function ExampleReport() {
             The demo project is a deliberately flawed fictional API. Documentation fixtures are labelled <b>DEMO</b>. Without provider credentials, you can still run the pipeline with a scripted agent labelled <b>SIMULATED</b>: it makes real requests to the sandbox but is not an AI model. A report appears here after you run it.
           </p>
           <div className="flex flex-col items-start gap-2">
-            <Button variant="primary" onClick={open} disabled={busy}>
+            <button className="lp-btn accent" onClick={open} disabled={busy}>
               {busy ? 'Preparing demo…' : 'Open the demo project'}
-            </Button>
+            </button>
             {err && <ErrorBox error={err} />}
           </div>
         </div>
@@ -134,84 +285,172 @@ function ExampleReport() {
   );
 }
 
-export function Landing() {
-  const featured = useApi<{ token: string | null }>('/api/public/featured', { anonymous: true });
-  const report = featured.data?.token;
+interface Feature {
+  n: string;
+  t: string;
+  d: string;
+  tags: string[];
+  to?: string;
+  action?: 'sentence';
+}
+const FEATURES: Feature[] = [
+  { n: '01', t: 'Test this sentence', d: 'Edit a single sentence of the docs and compare two agents on the same task, with a “where they diverged” trace alignment.', tags: ['experiment', 'divergence'], action: 'sentence' },
+  { n: '02', t: 'Shareable replay link', d: 'A public, read-only page with recorded results and a separately budgeted Run again.', tags: ['public', 'replay'], to: '/app' },
+  { n: '03', t: 'Bring your own API', d: 'An OpenAPI file, a docs snippet and one GET operation, validated in a local sandbox.', tags: ['openapi', 'sandbox'], to: '/app/contract' },
+  { n: '04', t: 'Docs PR check', d: 'Apply a documentation diff and see which tasks regressed or recovered, with the changed line and trace.', tags: ['ci', 'diff'], to: '/app' },
+  { n: '05', t: 'Failure heatmap', d: 'Models against scenarios, read from persisted executions, with drill-down to the request and response.', tags: ['traces', 'evidence'], to: '/app' },
+  { n: '06', t: 'Repair studio', d: 'Review patches, save an immutable version and re-run the exact same suite to compare.', tags: ['patches', 'versions'], to: '/app/ingest' },
+];
+
+function Features({ dash }: { dash: Dash | null }) {
+  const nav = useNavigate();
+  const sentence = async () => {
+    try {
+      const r = await api<{ workspaceId: string; versionId: string }>('/api/demo/seed', { method: 'POST' });
+      nav(`/app/p/${r.workspaceId}/experiment/new?version=${r.versionId}`);
+    } catch {
+      nav('/app');
+    }
+  };
   return (
-    <div className="grid-bg min-h-full">
-      <header className="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
-        <Logo />
-        <nav className="flex items-center gap-5 font-mono text-xs uppercase tracking-wider text-paper-dim">
-          <a href="#how" className="hover:text-paper">How it works</a>
-          <a href="#honest" className="hover:text-paper">What it measures</a>
-          <Link to="/app" className="border border-ink-600 px-3 py-1.5 text-paper hover:border-cyan hover:text-cyan">Open lab</Link>
-        </nav>
-      </header>
-
-      <section className="mx-auto max-w-[1200px] px-6 pb-10 pt-14">
-        <div className="mb-4 font-mono text-[11px] uppercase tracking-[0.2em] text-cyan">Cross-model agent experience reliability lab</div>
-        <h1 className="max-w-4xl text-5xl font-semibold leading-[1.05] tracking-tight text-paper md:text-6xl">
-          Your docs work for humans.
-          <br />
-          <span className="text-cyan">Let's see how they work for AI.</span>
-        </h1>
-        <p className="mt-6 max-w-2xl text-lg text-paper-dim">
-          WindTunnel gives six model families the same API documentation and the same integration tasks, makes them call a real sandbox, and checks every request against the API contract. You see exactly which sentence of your docs sent an agent the wrong way, fix it, and re-run the identical experiment.
-        </p>
-        <blockquote className="mt-6 max-w-2xl border-l-2 border-amber pl-4 text-base text-paper">
-          This API call failed. Change one sentence in the docs and see whether two coding agents can complete the same task.
-        </blockquote>
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          {report && <LinkButton to={`/x/${report}`} variant="primary">View recorded experiment</LinkButton>}
-          <LinkButton to="/app/ingest" variant={report ? undefined : "primary"}>Stress-test your documentation</LinkButton>
-          <TrySentence />
-          <LinkButton to="/app/contract">Bring your own API</LinkButton>
-          <LinkButton to="/app">Open the demo project</LinkButton>
+    <section className="lp-dark" aria-labelledby="features-h">
+      <div className="lp-row" data-n="11" id="example">
+        <div className="lp-frame lp-pad" style={{ paddingBottom: 32 }}>
+          <div className="lp-eyebrow" data-reveal>
+            <i aria-hidden /> Example report
+          </div>
+          <h2 className="lp-h2" data-reveal style={{ marginTop: 20, maxWidth: '20ch', ['--i' as string]: 1 }}>
+            Evidence, not <span className="px">scores</span>.
+          </h2>
         </div>
-      </section>
-
-      <section className="mx-auto max-w-[1200px] px-6 pb-14">
-        <Panel title="The wind tunnel">
-          <Tunnel />
-        </Panel>
-      </section>
-
-      <section id="how" className="mx-auto grid max-w-[1200px] gap-px border border-ink-700 bg-ink-700 px-0 md:grid-cols-4">
-        {[
-          ['01', 'Ingest', 'URL, llms.txt, Markdown, OpenAPI or pasted text. Endpoints, auth, headers, pagination and errors are extracted with line-level source evidence.'],
-          ['02', 'Run', 'Each model gets the same snapshot, task, tools and limits. They cannot see each other. Every API call is executed against a deterministic sandbox.'],
-          ['03', 'Diagnose', 'A deterministic evaluator scores each assertion. Failures are classified, and attributed to documentation only when the evidence supports it.'],
-          ['04', 'Repair and re-run', 'Review proposed patches, save an immutable version, and run the exact same scenarios again. Compare success rate, regressions and cost.'],
-        ].map(([n, t, d]) => (
-          <div key={n} className="bg-ink-900 p-5">
-            <div className="font-mono text-xs text-cyan">{n}</div>
-            <h3 className="mt-1 text-lg font-semibold">{t}</h3>
-            <p className="mt-2 text-sm text-paper-dim">{d}</p>
+        <div className="lp-frame lp-inset" style={{ paddingBottom: 56 }} data-reveal>
+          <ExampleReport dash={dash} />
+        </div>
+      </div>
+      <div className="lp-row" data-n="12" id="features">
+        <div className="lp-frame lp-pad" style={{ paddingBottom: 36 }}>
+          <div className="lp-eyebrow" data-reveal>
+            <i aria-hidden /> Features
           </div>
-        ))}
-      </section>
-
-      <section id="honest" className="mx-auto max-w-[1200px] px-6 py-14">
-        <h2 className="text-2xl font-semibold">What this measures, and what it does not</h2>
-        <div className="mt-5 grid gap-6 text-sm text-paper-dim md:grid-cols-3">
-          <div>
-            <h3 className="mb-1 font-semibold text-paper">Documentation, not trivia</h3>
-            <p>Models cannot be stripped of what they already know. Agents must cite documentation passages for each request and declare assumptions, and the documentation is declared their evidence source. The score reflects how reliably they use the text you give them.</p>
-          </div>
-          <div>
-            <h3 className="mb-1 font-semibold text-paper">Deterministic verdicts</h3>
-            <p>Pass/fail comes from real sandbox responses and ground truth in the contract. No language model decides whether an agent succeeded. A failure is only called a documentation defect when the docs demonstrably disagree with the contract.</p>
-          </div>
-          <div>
-            <h3 className="mb-1 font-semibold text-paper">No invented results</h3>
-            <p>Results are marked <b className="text-cyan">LIVE</b> (real inference), <b className="text-amber">SIMULATED</b> (scripted, not a model) or <b className="text-infra">DEMO</b> (sample fixtures). A model without credentials shows as unavailable, never as a success.</p>
+          <h2 id="features-h" className="lp-h2" data-reveal style={{ marginTop: 20, maxWidth: '20ch', ['--i' as string]: 1 }}>
+            Six ways to put docs <span className="px">under load</span>.
+          </h2>
+        </div>
+        <div className="lp-frame">
+          <div className="lp-cards">
+            {FEATURES.map((f, i) => {
+              const inner = (
+                <>
+                  <span className="cut" aria-hidden />
+                  <span className="num">{f.n}</span>
+                  <h3>{f.t}</h3>
+                  <p>{f.d}</p>
+                  <span className="foot">
+                    <span className="lp-tagrow" style={{ margin: 0 }}>
+                      {f.tags.map((t) => (
+                        <span key={t} className="lp-tag">{t}</span>
+                      ))}
+                    </span>
+                    <span className="go" aria-hidden>↗</span>
+                  </span>
+                </>
+              );
+              return f.action ? (
+                <button key={f.n} className="lp-card" data-reveal style={{ ['--i' as string]: i }} onClick={() => void sentence()}>
+                  {inner}
+                </button>
+              ) : (
+                <Link key={f.n} to={f.to as string} className="lp-card" data-reveal style={{ ['--i' as string]: i }}>
+                  {inner}
+                </Link>
+              );
+            })}
           </div>
         </div>
-      </section>
+      </div>
+    </section>
+  );
+}
 
-      <section className="mx-auto max-w-[1200px] px-6 pb-20">
-        <ExampleReport />
-      </section>
+function FinalCta() {
+  return (
+    <section className="lp-cta" aria-labelledby="cta-h">
+      <div className="lp-row" data-n="13">
+        <div className="lp-frame lp-pad" style={{ paddingBlock: 'var(--lp-s7)' }}>
+          <h2 id="cta-h" className="lp-h2" data-reveal style={{ maxWidth: '16ch' }}>
+            Your docs work for humans. <span className="px">Let's see how they work for AI.</span>
+          </h2>
+          <div className="lp-cta-row" data-reveal style={{ ['--i' as string]: 1 }}>
+            <Link to="/app/ingest" className="lp-btn solid">
+              <span className="sq" aria-hidden /> Stress-test your documentation <span className="arr" aria-hidden>→</span>
+            </Link>
+            <Link to="/app" className="lp-textlink" style={{ borderBottomColor: 'rgba(14,14,14,.6)' }}>
+              Open the demo project <span className="arr" aria-hidden>↗</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="lp-dark" aria-label="Footer">
+      <div className="lp-row" data-n="14">
+        <div className="lp-frame lp-foot">
+          <div>
+            <div style={{ color: 'var(--ink)', marginBottom: 10 }}>
+              <OxLogo dark />
+            </div>
+            Cross-model agent experience reliability lab. Results are labelled LIVE, SIMULATED or DEMO.
+          </div>
+          <div>
+            <h4>Product</h4>
+            <Link to="/app">Open lab</Link>
+            <Link to="/app/ingest">Ingest docs</Link>
+            <Link to="/app/contract">Bring your API</Link>
+            <Link to="/app/settings">Settings</Link>
+          </div>
+          <div>
+            <h4>Elsewhere</h4>
+            <a href={GITHUB} target="_blank" rel="noreferrer">GitHub ↗</a>
+            <a href="#top">Back to top ↑</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+export function Landing() {
+  const root = useRef<HTMLDivElement>(null);
+  useReveal(root);
+  const dash = useApi<Dash>('/api/dashboard', { anonymous: true });
+  const demo = dash.data?.workspaces.find((w) => w.is_demo && w.latest_aggregates);
+  const agg = demo?.latest_aggregates;
+  const live = agg ? `Latest demo run · ${agg.passed} of ${agg.attempted} tasks completed · ${demo?.latest_label ?? ''}` : null;
+  const metric = agg ? { label: 'Latest demo run', value: `${agg.passed}/${agg.attempted} · ${demo?.latest_label}` } : { label: 'Verdicts', value: 'no LLM judge' };
+  return (
+    <div className="lp" ref={root}>
+      <Halftone />
+      <a href="#main" className="lp-skip">Skip to content</a>
+      <div className="ox-card">
+        <Nav />
+        <main id="main">
+          <Hero live={live} />
+          <div className="lp-row">
+            <Trust />
+          </div>
+          <Problem />
+          <Blueprint />
+          <How />
+          <Measures />
+          <Features dash={dash.data} />
+          <FinalCta />
+        </main>
+        <Footer />
+      </div>
     </div>
   );
 }

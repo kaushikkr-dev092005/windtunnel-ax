@@ -18,7 +18,7 @@ test('ingest → run → investigate → repair → rerun → compare', async ({
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Your docs work for humans');
   await page.screenshot({ path: shot('01-landing'), fullPage: true });
-  await page.getByRole('link', { name: 'Stress-test your documentation' }).click();
+  await page.getByRole('link', { name: 'Stress-test your documentation' }).first().click();
 
   // 1-2. Paste and parse
   await expect(page).toHaveURL(/\/app\/ingest/);
