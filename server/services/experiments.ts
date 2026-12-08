@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { applyPatch, parsePatch } from 'diff';
-import { thinEvidence, observedScore, buildRows, overallVerdict, tallyTraces, type ExperimentCell, type ExperimentFinding, type ExperimentMeta, type ExperimentResponse, type ExperimentTrace, type ChangedHunk } from '../../shared/experiment.ts';
+import { efficiencyHeadline, thinEvidence, observedScore, buildRows, overallVerdict, tallyTraces, type ExperimentCell, type ExperimentFinding, type ExperimentMeta, type ExperimentResponse, type ExperimentTrace, type ChangedHunk } from '../../shared/experiment.ts';
 import { apiRequests } from '../../shared/divergence.ts';
 import type { DocPage, ModelAvailability, RunLabel, RunLimits, TraceToolCall } from '../../shared/types.ts';
 import type { Db, Queryable } from '../db/client.ts';
@@ -352,6 +352,7 @@ export async function buildExperimentResponse(q: Queryable, exp: ExpRow, owner: 
 
   const meta: ExperimentMeta = {
     id: exp.id,
+    workspaceId: exp.workspace_id,
     kind: exp.kind,
     title: exp.title,
     label: exp.label,
@@ -451,6 +452,8 @@ export function experimentMarkdown(r: ExperimentResponse, links?: { base?: strin
   const out: string[] = [];
   out.push(`## WindTunnel AX: ${e.title}`, '');
   out.push(`**Result: ${r.rows.some(row => thinEvidence(row) || row.excludedPairs || !row.pairs) ? 'Limited evidence' : VERDICT_TEXT[r.overall]}** · docs v${e.baseVersion.number} → v${e.headVersion.number} · ${e.label} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} per model · models: ${e.models.map((m) => `${m.key} (\`${m.modelId}\`)`).join(', ')}`, '');
+  const effHeadline = r.overall === 'NO_DIFFERENCE' ? efficiencyHeadline(r.rows) : null;
+  if (effHeadline) out.push(effHeadline, '');
   if (e.label !== 'LIVE') out.push('> Results labelled SIMULATED come from a scripted agent, not a language model.', '');
   if (e.kind === 'pr' && e.changedLines?.length) {
     out.push('### Changed lines', '');

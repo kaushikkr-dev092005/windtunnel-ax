@@ -6,6 +6,7 @@ import { ExperimentNew } from './pages/ExperimentNew';
 import { ExperimentRun } from './pages/ExperimentRun';
 import { PrCheckNew } from './pages/PrCheckNew';
 import { PublicExperiment } from './pages/PublicExperiment';
+import { TryExperiment, TryStart } from './pages/TryExperiment';
 import { ControlRoom } from './pages/ControlRoom';
 import { Dashboard } from './pages/Dashboard';
 import { Ingest } from './pages/Ingest';
@@ -22,6 +23,8 @@ export function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/x/:token" element={<PublicExperiment />} />
+      <Route path="/try" element={<TryStart />} />
+      <Route path="/try/:token" element={<TryExperiment />} />
       <Route path="/app" element={<Shell />}>
         <Route index element={<Dashboard />} />
         <Route path="ingest" element={<Ingest />} />

@@ -31,6 +31,10 @@ export function PublicExperiment() {
               <p className="mt-2 max-w-3xl text-sm text-paper-dim">
                 {experimentIntro(exp.data.experiment)} The sandbox recorded each request and checked it against the API contract.
               </p>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Link to="/try" className="inline-block border border-cyan bg-cyan/10 px-4 py-2 font-mono text-xs uppercase tracking-wider text-cyan hover:bg-cyan/20">Try your own edit with the scripted agents</Link>
+                <span className="text-xs text-mute">Simulated: scripted agents, not language models. A private copy for you, no sign-in, no cost.</span>
+              </div>
             </div>
             <ExperimentView data={exp.data} mode="public" token={token} onChanged={exp.reload} />
           </>

@@ -2,8 +2,12 @@
 // Documentation PR check for CI. Applies a unified diff to a WindTunnel documentation version, runs the same tasks on
 // both texts through the server, prints a Markdown report, and exits 1 when any task regressed.
 //
-//   node scripts/pr-check.mjs --url https://your-site.netlify.app --version <versionId> --diff pr.diff \
+//   node pr-check.mjs --url https://your-site.netlify.app --version <versionId> --diff pr.diff \
 //        [--models claude,gpt] [--scenarios list-customers,get-customer] [--attempts 1] [--confirm-live] [--out report.md]
+//
+// Without --scenarios, the tasks come from the documentation version you name: the AcmePay set for the sample project, or
+// the single task of a bring-your-own-contract project. The script is served by your WindTunnel site at /pr-check.mjs.
+// Exit codes: 0 no regression and every comparison evaluated, 1 a task regressed, 2 the check could not evaluate everything.
 //
 // Env: WT_ADMIN_TOKEN is sent as a bearer token. Live models are only used with --confirm-live (billable).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,7 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : 'true']] : acc), []));
 const base = (args.url ?? 'http://localhost:5173').replace(/\/$/, '');
 if (!args.version || !args.diff) {
-  console.error('usage: pr-check.mjs --url <site> --version <versionId> --diff <file> [--models a,b] [--scenarios x,y] [--attempts n] [--confirm-live] [--out file]');
+  console.error('usage: node pr-check.mjs --url <site> --version <versionId> --diff <file> [--models a,b] [--scenarios x,y] [--attempts n] [--confirm-live] [--out file]');
   process.exit(2);
 }
 const headers = { 'content-type': 'application/json', ...(process.env.WT_ADMIN_TOKEN ? { authorization: `Bearer ${process.env.WT_ADMIN_TOKEN}` } : {}) };
@@ -22,8 +26,16 @@ async function call(method, path, body) {
   return path.endsWith('.md') ? text : JSON.parse(text);
 }
 
+/** The tasks that belong to the selected documentation version (not the global AcmePay list). */
+async function versionScenarios(versionId) {
+  const r = await call('GET', `/api/versions/${encodeURIComponent(versionId)}/scenarios`);
+  const slugs = r.scenarios.map((s) => s.slug).slice(0, 6);
+  if (slugs.length === 0) throw new Error('This documentation version has no API contract, so there is no task to check. Create it with a contract (Bring your own API) or pass --scenarios.');
+  return slugs;
+}
+
 async function main() {
-  const scenarios = args.scenarios ? args.scenarios.split(',') : (await call('GET', '/api/scenarios')).scenarios.map((s) => s.slug).slice(0, 6);
+  const scenarios = args.scenarios ? args.scenarios.split(',').map((s) => s.trim()).filter(Boolean) : await versionScenarios(args.version);
   const created = await call('POST', '/api/experiments', {
     kind: 'pr',
     versionId: args.version,

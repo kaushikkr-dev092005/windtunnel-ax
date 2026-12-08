@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { ExperimentResponse } from '@shared/experiment';
 import { ExperimentView } from '../components/ExperimentView';
-import { Button, ErrorBox, PageHeader, Spinner, Tag } from '../components/ui';
+import { Button, ErrorBox, LinkButton, PageHeader, Spinner, Tag } from '../components/ui';
 import { api, download } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { runUnits } from '../lib/runUnits';
@@ -64,6 +64,7 @@ export function ExperimentRun() {
       <PageHeader eyebrow={<>Experiment <Tag>{d.experiment.kind === 'sentence' ? 'test this sentence' : 'PR check'}</Tag></>} title={d.experiment.title}>
         {pending > 0 && !running && <Button variant="primary" onClick={() => void start()}>{`Run ${pending} unit${pending === 1 ? '' : 's'}`}</Button>}
         {running && progress && <span className="font-mono text-sm text-cyan">Running {progress.done}/{progress.total}…</span>}
+        {pending === 0 && !running && d.experiment.kind === 'sentence' && <LinkButton to={nextSuspectPath(d)}>Test the next suspect</LinkButton>}
         <Button onClick={() => download(`/api/experiments/${d.experiment.id}/report.md`, 'windtunnel-report.md')}>Report (.md)</Button>
       </PageHeader>
 
@@ -93,4 +94,13 @@ export function ExperimentRun() {
       <p className="mt-6 text-xs text-mute"><Link className="text-cyan hover:underline" to="/app">All projects</Link></p>
     </>
   );
+}
+
+/**
+ * Opens "Test this sentence" on the edited documentation (docs vN+1) with the same models, task and attempts, so a
+ * second experiment changes one more thing and stays comparable with the first.
+ */
+export function nextSuspectPath(d: ExperimentResponse): string {
+  const q = new URLSearchParams({ version: d.experiment.headVersion.id, models: d.experiment.models.map((m) => m.key).join(','), scenario: d.experiment.scenarios[0]?.slug ?? '', attempts: String(d.experiment.attempts) });
+  return `/app/p/${d.experiment.workspaceId}/experiment/new?${q.toString()}`;
 }

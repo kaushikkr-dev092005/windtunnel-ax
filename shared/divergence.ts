@@ -72,3 +72,6 @@ export const describeFields = (f: DiffField[]): string => {
 
 /** Counts only real API requests (not `wait`), which is what "extra requests" means to a reader. */
 export const apiRequests = (calls: TraceToolCall[]): number => calls.filter((c) => c.tool === 'http_request').length;
+
+/** API requests that came back with an HTTP error status (400 or above). */
+export const failedRequests = (calls: TraceToolCall[]): number => calls.filter((c) => c.tool === 'http_request' && (c.statusCode ?? 0) >= 400).length;

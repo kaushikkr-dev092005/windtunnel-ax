@@ -1,5 +1,5 @@
 /** Experiment read model shared by the API and the UI. Everything here is derived from persisted executions. */
-import { apiRequests, diverge } from './divergence.ts';
+import { apiRequests, diverge, failedRequests } from './divergence.ts';
 import type { Attribution, FailureCategory, Outcome, RunLabel, RunLimits, Severity, TraceToolCall } from './types.ts';
 
 export interface ExperimentFinding {
@@ -74,10 +74,18 @@ export interface ExperimentRow {
   identicalPairs: number;
   /** Mean API requests per attempt (head minus base), or null without data. */
   extraRequests: number | null;
+  /** Over matched pairs: pairs where the replacement used fewer / more API requests than the original. */
+  fewerRequestPairs: number;
+  moreRequestPairs: number;
+  /** Failed API requests (HTTP status 400 or above) in the original minus the replacement, summed over matched pairs. */
+  failedRemoved: number;
+  /** The per-pair failedRemoved value when every matched pair has the same one, otherwise null. */
+  failedRemovedEach: number | null;
 }
 
 export interface ExperimentMeta {
   id: string;
+  workspaceId: string;
   kind: 'sentence' | 'pr';
   title: string;
   label: RunLabel;
@@ -168,6 +176,9 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
     let pairs = 0;
     let identical = 0;
     let reqDelta = 0;
+    let fewer = 0;
+    let more = 0;
+    const failedDeltas: number[] = [];
     for (const bTrace of base?.traces ?? []) {
       const hTrace = head?.traces.find((t) => t.attempt === bTrace.attempt);
       if (!hTrace || bTrace.status !== 'DONE' || hTrace.status !== 'DONE' || bTrace.outcome === 'INFRA_FAILURE' || hTrace.outcome === 'INFRA_FAILURE' || bTrace.outcome === 'NOT_RUN' || hTrace.outcome === 'NOT_RUN') continue;
@@ -175,9 +186,13 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
       if (bTrace.outcome === 'PASS') matchedBasePasses++;
       if (hTrace.outcome === 'PASS') matchedHeadPasses++;
       if (diverge(bTrace.calls, hTrace.calls).kind === 'identical') identical++;
-      reqDelta += apiRequests(hTrace.calls) - apiRequests(bTrace.calls);
+      const d = apiRequests(hTrace.calls) - apiRequests(bTrace.calls);
+      reqDelta += d;
+      if (d < 0) fewer++;
+      if (d > 0) more++;
+      failedDeltas.push(failedRequests(bTrace.calls) - failedRequests(hTrace.calls));
     }
-    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict({ attempted: pairs, completed: matchedBasePasses }, { attempted: pairs, completed: matchedHeadPasses }), pairs, matchedBasePasses, matchedHeadPasses, excludedPairs: attemptNumbers.size - pairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null };
+    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict({ attempted: pairs, completed: matchedBasePasses }, { attempted: pairs, completed: matchedHeadPasses }), pairs, matchedBasePasses, matchedHeadPasses, excludedPairs: attemptNumbers.size - pairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null, fewerRequestPairs: fewer, moreRequestPairs: more, failedRemoved: failedDeltas.reduce((a, b) => a + b, 0), failedRemovedEach: failedDeltas.length > 0 && failedDeltas.every((x) => x === failedDeltas[0]) ? (failedDeltas[0] as number) : null };
   });
 }
 
@@ -199,3 +214,56 @@ export function experimentIntro(e: ExperimentMeta): string {
   const subject = e.kind === 'pr' ? `the documentation diff across ${count(e.scenarios.length)} task${e.scenarios.length === 1 ? '' : 's'}` : `the edit to ${e.target?.page ?? 'the documentation'} for “${e.scenarios[0]?.title ?? 'the selected task'}”`;
   return `${who.charAt(0).toUpperCase() + who.slice(1)} tested ${subject}, with ${count(e.attempts)} scheduled attempt${e.attempts === 1 ? '' : 's'} per version for each agent and task.`;
 }
+
+const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const word = (n: number) => WORDS[n] ?? String(n);
+const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
+
+/**
+ * Headline for an experiment whose completion rates are equal. Completion alone says "no difference", so the
+ * summary looks at request counts and failed requests among the matched pairs before choosing its wording.
+ * Returns null when there is nothing to say beyond "no measurable difference".
+ */
+export function efficiencyHeadline(rows: ExperimentRow[]): string | null {
+  const pairs = rows.reduce((n, r) => n + r.pairs, 0);
+  if (pairs === 0) return null;
+  const fewer = rows.reduce((n, r) => n + r.fewerRequestPairs, 0);
+  const more = rows.reduce((n, r) => n + r.moreRequestPairs, 0);
+  const failedRemoved = rows.reduce((n, r) => n + r.failedRemoved, 0);
+  if (fewer === 0 && more === 0 && failedRemoved === 0) return null;
+  const basePasses = rows.reduce((n, r) => n + r.matchedBasePasses, 0);
+  const headPasses = rows.reduce((n, r) => n + r.matchedHeadPasses, 0);
+  const models = new Set(rows.map((r) => r.modelKey)).size;
+  const who = models === 1 ? 'The agent' : models === 2 ? 'Both models' : `All ${word(models)} models`;
+  const lead = basePasses === pairs && headPasses === pairs ? `${who} still passed.` : basePasses === 0 && headPasses === 0 ? `${who} still failed.` : 'Task completion was unchanged.';
+  const each = new Set(rows.filter((r) => r.pairs > 0).map((r) => r.failedRemovedEach));
+  const uniform = each.size === 1 ? ([...each][0] ?? null) : null;
+  const all = `in ${pairs === 1 ? 'the comparison' : `all ${word(pairs)} comparisons`}`;
+  if (failedRemoved > 0 && fewer === pairs && uniform !== null && uniform > 0) {
+    return `${lead} The edit removed ${word(uniform)} failed ${plural(uniform, 'request')} ${all}.`;
+  }
+  if (failedRemoved > 0) {
+    return `${lead} The edit removed ${word(failedRemoved)} failed ${plural(failedRemoved, 'request')} across ${word(pairs)} ${plural(pairs, 'comparison')}.`;
+  }
+  if (fewer > 0 && more === 0) return `${lead} The edit used fewer API requests in ${fewer === pairs ? all.replace(/^in /, '') : `${word(fewer)} of ${word(pairs)} comparisons`}.`;
+  if (more > 0 && fewer === 0) return `${lead} The edit used more API requests in ${more === pairs ? all.replace(/^in /, '') : `${word(more)} of ${word(pairs)} comparisons`}.`;
+  return `${lead} Request counts moved both ways: fewer in ${word(fewer)}, more in ${word(more)} of ${word(pairs)} comparisons.`;
+}
+/** The one-sentence conclusion shown first in a report. `limited` means the evidence is thin or incomplete. */
+export function verdictTitle(rows: ExperimentRow[], overall: Verdict, limited: boolean): string {
+  if (limited) return 'Results from matched attempts';
+  switch (overall) {
+    case 'NO_DIFFERENCE':
+      return efficiencyHeadline(rows) ?? 'This edit made no measurable difference.';
+    case 'IMPROVED':
+      return 'The replacement helped.';
+    case 'REGRESSED':
+      return 'The change made things worse.';
+    case 'MIXED':
+      return 'Some tasks improved and some regressed.';
+    default:
+      return 'Not enough finished attempts to say.';
+  }
+}
+
+export const isLimitedEvidence = (rows: ExperimentRow[]): boolean => rows.some((r) => thinEvidence(r) || r.pairs === 0 || r.excludedPairs > 0);

@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+﻿import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { handleApi } from '../server/api/router.ts';
 import { getDb, resetDbForTests } from '../server/db/client.ts';
 import { ACMEPAY_FLAWED_DOCS } from '../server/sample/acmepay-docs.ts';
 import { diverge, apiRequests } from '../shared/divergence.ts';
-import { buildRows, observedScore, experimentIntro, type ExperimentResponse } from '../shared/experiment.ts';
+import { buildRows, efficiencyHeadline, observedScore, experimentIntro, type ExperimentResponse } from '../shared/experiment.ts';
 
 process.env.WT_DB = 'memory';
 process.env.WT_LOG_SILENT = '1';
@@ -67,7 +67,7 @@ describe('Test this sentence', () => {
     expect(again.status).toBe(200);
     expect((await j(again)).id).toBe(expId);
     const view = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));
-    expect(view.pendingUnits).toHaveLength(2 * 3 * 2); // variants × attempts × models
+    expect(view.pendingUnits).toHaveLength(2 * 3 * 2); // variants Ã— attempts Ã— models
     expect(view.experiment.label).toBe('SIMULATED');
     expect(view.experiment.originalText).toBe(original);
     expect(view.experiment.baseVersion.number).toBe(1);
@@ -92,7 +92,17 @@ describe('Test this sentence', () => {
     expect(row('doc-explorer').extraRequests).toBeLessThan(0); // but the edit saved it requests
     expect(done.overall).toBe('IMPROVED');
   });
-  it('scores only matching completed attempts and reports the single observed pair', async () => {
+  it('headlines equal-completion experiments by their request counts instead of "no measurable difference"', async () => {
+    const view = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));
+    const explorer = view.cells.filter((c) => c.modelKey === 'doc-explorer');
+    expect(efficiencyHeadline(buildRows(explorer, {}))).toBe('The agent still passed. The edit removed one failed request in all three comparisons.');
+    const second = structuredClone(explorer).map((c) => ({ ...c, modelKey: 'other-model' }));
+    expect(efficiencyHeadline(buildRows([...explorer, ...second], {}))).toBe('Both models still passed. The edit removed one failed request in all six comparisons.');
+    // identical request sequences: nothing to report beyond "no difference"
+    const same = structuredClone(explorer);
+    for (const c of same) if (c.variant === 'head') c.traces = structuredClone(same.find((x) => x.variant === 'base')!.traces);
+    expect(efficiencyHeadline(buildRows(same, {}))).toBeNull();
+  });  it('scores only matching completed attempts and reports the single observed pair', async () => {
     const view = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));
     expect(experimentIntro(view.experiment)).toMatch(/Two scripted agents.*three scheduled attempts/);
     const cells = view.cells.filter(c => c.modelKey === 'doc-follower');
@@ -120,7 +130,7 @@ describe('Test this sentence', () => {
       await once(server, 'listening');
       const address = server.address();
       if (!address || typeof address === 'string') throw new Error('Missing test port');
-      const child = spawn(process.execPath, ['scripts/pr-check.mjs', '--url', `http://127.0.0.1:${address.port}`, '--version', versionId, '--diff', 'README.md', '--scenarios', 'get-customer']);
+      const child = spawn(process.execPath, ['public/pr-check.mjs', '--url', `http://127.0.0.1:${address.port}`, '--version', versionId, '--diff', 'README.md', '--scenarios', 'get-customer']);
       expect((await once(child, 'close'))[0]).toBe(2);
     } finally {
       server.close();
@@ -180,7 +190,7 @@ describe('Test this sentence', () => {
       const r = await call('POST', `/api/public/experiments/${token}/replay`, {});
       expect(r.status).toBe(201);
       const out = await j(r);
-      expect(out.pendingUnits).toHaveLength(2 * 2); // variants × models, one attempt
+      expect(out.pendingUnits).toHaveLength(2 * 2); // variants Ã— models, one attempt
       // Asking again while a replay is pending resumes it without spending budget.
       const resumed = await call('POST', `/api/public/experiments/${token}/replay`, {});
       expect((await j(resumed)).resumed).toBe(true);

@@ -8,9 +8,9 @@ import { mkdirSync } from 'node:fs';
 mkdirSync('.screens', { recursive: true });
 
 test('test this sentence → where they diverged → public link → run again, in a fresh browser', async ({ page, browser }) => {
-  await page.goto('/');
-  await expect(page.getByText('Change one sentence in the docs and see whether two coding agents can complete the same task.')).toBeVisible();
-  await page.getByRole('button', { name: 'Change one sentence' }).click();
+  // Owner path (the lab): authoring is behind the admin token on a production deployment, open in local mode.
+  const seeded = (await (await page.request.post('/api/demo/seed')).json()) as { workspaceId: string; versionId: string };
+  await page.goto(`/app/p/${seeded.workspaceId}/experiment/new?version=${seeded.versionId}`);
 
   // The builder starts from the stale customer endpoint, with one editable replacement.
   await expect(page.getByRole('heading', { name: 'Test this sentence' })).toBeVisible();

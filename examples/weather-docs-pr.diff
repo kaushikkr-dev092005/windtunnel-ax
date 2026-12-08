@@ -1,0 +1,39 @@
+--- a/docs/skyline-weather-docs.md
++++ b/docs/skyline-weather-docs.md
+@@ -5,16 +5,16 @@
+ 
+ ## Authentication
+ 
+-Send your API key as a bearer token in the `Authorization` header.
++Send your API key in the `X-Skyline-Key` header.
+ 
+ ```bash
+-curl https://api.skyline-weather.test/v1/forecasts/Lisbon \
+-  -H "Authorization: Bearer YOUR_KEY"
++curl https://api.skyline-weather.test/v1/forecast/Lisbon \
++  -H "X-Skyline-Key: YOUR_KEY"
+ ```
+ 
+ ## Get a forecast
+ 
+-`GET /v1/forecasts/{city}`
++`GET /v1/forecast/{city}`
+ 
+ Returns current conditions and a daily forecast for a city.
+ 
+@@ -22,12 +22,12 @@
+ 
+ | Parameter | Type | Required | Description |
+ |---|---|---|---|
+-| `unit` | string | Recommended | Temperature unit: `metric` or `imperial` |
++| `units` | string | Yes | Temperature unit: `metric` or `imperial` |
+ | `days` | integer | No | Number of forecast days (1 to 5) |
+ 
+ ```bash
+-curl "https://api.skyline-weather.test/v1/forecasts/Lisbon?unit=metric&days=3" \
+-  -H "Authorization: Bearer YOUR_KEY"
++curl "https://api.skyline-weather.test/v1/forecast/Lisbon?units=metric&days=3" \
++  -H "X-Skyline-Key: YOUR_KEY"
+ ```
+ 
+ ## Errors

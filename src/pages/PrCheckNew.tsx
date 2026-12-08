@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, ErrorBox, Field, ModeBadge, PageHeader, Panel, Spinner, Tag, cx, inputCls } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -71,7 +71,7 @@ export function PrCheckNew() {
 
   return (
     <>
-      <PageHeader eyebrow={`Project · ${p.workspace.name}`} title="Documentation PR check">
+      <PageHeader eyebrow={`Project Â· ${p.workspace.name}`} title="Documentation PR check">
         <Tag tone="cyan">before and after, per task</Tag>
       </PageHeader>
       <p className="-mt-3 mb-6 max-w-3xl text-sm text-paper-dim">
@@ -79,7 +79,7 @@ export function PrCheckNew() {
       </p>
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <div className="space-y-6">
-          <Panel title="1 · The pull request diff" aside={p.contractKind === 'acmepay' ? <Button small onClick={() => void loadExample()}>Load example PR</Button> : undefined}>
+          <Panel title="1 Â· The pull request diff" aside={p.contractKind === 'acmepay' ? <Button small onClick={() => void loadExample()}>Load example PR</Button> : undefined}>
             {pr && (
               <div className="mb-3 border border-ink-600 bg-ink-900 p-3 text-sm">
                 <div className="font-semibold">#{pr.number} {pr.title}</div>
@@ -95,7 +95,7 @@ export function PrCheckNew() {
               </select>
             </Field>
           </Panel>
-          <Panel title="2 · Tasks and agents">
+          <Panel title="2 Â· Tasks and agents">
             <ul className="mb-4 grid gap-2 md:grid-cols-2">
               {p.scenarios.map((sc) => (
                 <li key={sc.slug}>
@@ -125,12 +125,12 @@ export function PrCheckNew() {
             </ul>
           </Panel>
         </div>
-        <Panel title="3 · Run" className="h-fit">
+        <Panel title="3 Â· Run" className="h-fit">
           <div className="space-y-3 text-sm">
             <Field label="Attempts per model">
               <select className={inputCls} value={attempts} onChange={(e) => setAttempts(Number(e.target.value))}>{[1, 2, 3].map((n) => <option key={n}>{n}</option>)}</select>
             </Field>
-            <p className="text-paper-dim">{2 * attempts * models.length * scenarios.length} units: before and after × {models.length} model(s) × {scenarios.length} task(s) × {attempts} attempt(s).</p>
+            <p className="text-paper-dim">{2 * attempts * models.length * scenarios.length} units: before and after Ã— {models.length} model(s) Ã— {scenarios.length} task(s) Ã— {attempts} attempt(s).</p>
             {liveSelected.length > 0 && (
               <label className="flex items-start gap-2 border border-amber/40 bg-amber/5 p-3">
                 <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-[#f2b441]" />
@@ -138,8 +138,8 @@ export function PrCheckNew() {
               </label>
             )}
             {error && <ErrorBox error={error} />}
-            <Button variant="primary" className="w-full" disabled={busy || !diff.trim() || models.length === 0 || scenarios.length === 0 || (liveSelected.length > 0 && !confirm)} onClick={submit}>{busy ? 'Applying diff…' : 'Check this PR'}</Button>
-            <p className="text-xs text-mute">The diff is applied to a copy. External repositories are never modified. For CI, see <code className="font-mono">scripts/pr-check.mjs</code> and the example GitHub workflow in the README.</p>
+            <Button variant="primary" className="w-full" disabled={busy || !diff.trim() || models.length === 0 || scenarios.length === 0 || (liveSelected.length > 0 && !confirm)} onClick={submit}>{busy ? 'Applying diffâ€¦' : 'Check this PR'}</Button>
+            <p className="text-xs text-mute">The diff is applied to a copy. External repositories are never modified. For CI, see <code className="font-mono">/pr-check.mjs</code> and the example GitHub workflow in the README.</p>
           </div>
         </Panel>
       </div>

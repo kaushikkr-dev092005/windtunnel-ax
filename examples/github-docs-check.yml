@@ -1,9 +1,19 @@
 # Example: run a WindTunnel documentation check on pull requests that touch docs.
 # Copy to .github/workflows/docs-check.yml in the repository that holds your documentation.
 #
-# Secrets:  WT_URL (your deployed site), WT_ADMIN_TOKEN, WT_VERSION_ID (the documentation version the PR is based on).
+# Secrets:  WT_URL            your deployed WindTunnel site, for example https://your-site.netlify.app
+#           WT_ADMIN_TOKEN    the site's admin token
+#           WT_VERSION_ID     the documentation version the PR is based on (shown in the project's version list)
+#
+# The check script is served by your own site at $WT_URL/pr-check.mjs, so there is no third-party URL to trust, and it is
+# pinned: the step fails if the downloaded file does not match WT_PR_CHECK_SHA256. After you upgrade WindTunnel, update the
+# pin with:  curl -fsSL "$WT_URL/pr-check.mjs" | sha256sum
+#
+# Tasks come from the documentation version you name: the AcmePay tasks for the sample project, or the one task of a
+# bring-your-own-contract project (for example the Skyline Weather demo, see examples/weather-docs-pr.diff).
 # By default this runs only the SIMULATED scripted agents (free). Add `--models claude,gpt --confirm-live` to use live
 # models through Netlify AI Gateway; that makes billable calls, so start with a small scenario list.
+# Exit codes: 0 no regression, 1 a task regressed, 2 the check could not evaluate every comparison (the job fails).
 name: docs-check
 on:
   pull_request:
@@ -13,6 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
+    env:
+      WT_URL: ${{ secrets.WT_URL }}
+      WT_ADMIN_TOKEN: ${{ secrets.WT_ADMIN_TOKEN }}
+      WT_VERSION_ID: ${{ secrets.WT_VERSION_ID }}
+      WT_PR_CHECK_SHA256: d950f667e68f1af4c147852e7ff72bd071d4479bcc3ef5222a93094b6ebedcf1
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -20,12 +35,13 @@ jobs:
         with: { node-version: 22 }
       - name: Diff of the documentation changes
         run: git diff origin/${{ github.base_ref }}...HEAD -- docs/ > pr.diff
-      - name: Check the PR against the same tasks
-        env:
-          WT_ADMIN_TOKEN: ${{ secrets.WT_ADMIN_TOKEN }}
+      - name: Download the pinned check script
         run: |
-          curl -fsSL https://raw.githubusercontent.com/<your-org>/windtunnel-ax/master/scripts/pr-check.mjs -o pr-check.mjs
-          node pr-check.mjs --url "${{ secrets.WT_URL }}" --version "${{ secrets.WT_VERSION_ID }}" --diff pr.diff \
+          curl -fsSL "$WT_URL/pr-check.mjs" -o pr-check.mjs
+          echo "$WT_PR_CHECK_SHA256  pr-check.mjs" | sha256sum --check -
+      - name: Check the PR against the same tasks
+        run: |
+          node pr-check.mjs --url "$WT_URL" --version "$WT_VERSION_ID" --diff pr.diff \
             --models doc-follower,doc-explorer --out report.md --key "pr-${{ github.event.pull_request.number }}-${{ github.sha }}"
       - name: Comment the report
         if: always()

@@ -5,41 +5,14 @@ import { Button, ErrorBox, Field, ModeBadge, PageHeader, Panel, Spinner, Tag, cx
 import { api, ApiError } from '../lib/api';
 import { MODEL_LABELS, MODEL_ORDER } from '../lib/format';
 import { useApi } from '../lib/hooks';
-import type { DriftItem, SettingsResponse, VersionFull } from '../lib/types';
+import { nextSuspect, suggestReplacement } from '../lib/suggest';
+import type { SettingsResponse, VersionFull } from '../lib/types';
 
 interface Project {
   workspace: { id: string; name: string };
   contractKind: 'acmepay' | 'custom' | 'none';
   scenarios: { slug: string; title: string; exercises: string[] }[];
   versions: { id: string; version_number: number; change_note: string }[];
-}
-
-/** Turns "GET /v1/clients/{id}" → "GET /v1/customers/{id}" into the same edit on the quoted text. */
-export function suggestReplacement(original: string, d: DriftItem): string {
-  const from = d.fixes?.length ? d.fixes : staleSegments(d);
-  let out = original;
-  for (const f of from) out = out.replace(new RegExp(`${/[A-Za-z0-9_]/.test(f.from[0] ?? '') ? '(?<![A-Za-z0-9_])' : ''}${f.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${/[A-Za-z0-9_]/.test(f.from.at(-1) ?? '') ? '(?![A-Za-z0-9_])' : ''}`, 'g'), f.to);
-  return out;
-}
-function staleSegments(d: DriftItem): { from: string; to: string }[] {
-  const dp = (d.documented ?? '').split(' ')[1]?.split('/').filter(Boolean) ?? [];
-  const ap = d.actual.split(' ')[1]?.split('/').filter(Boolean) ?? [];
-  return dp.flatMap((seg, i) => (ap[i] && seg !== ap[i] && !seg.startsWith('{') ? [{ from: `/${seg}`, to: `/${ap[i]}` }] : []));
-}
-
-/** Extends a one-line evidence range to the whole code fence it sits in, so the "sentence" includes its example. */
-function spanFor(lines: string[], evidenceLines: number[]): [number, number] {
-  const start = Math.min(...evidenceLines);
-  let end = Math.max(...evidenceLines);
-  let fences = 0;
-  for (let i = 0; i < end; i++) if (/^\s*(```|~~~)/.test(lines[i] ?? '')) fences++;
-  if (fences % 2 === 1) {
-    for (let i = end; i < lines.length; i++) {
-      end = i + 1;
-      if (/^\s*(```|~~~)/.test(lines[i] ?? '')) break;
-    }
-  }
-  return [start, Math.min(end, start + 39)];
 }
 
 export function ExperimentNew() {
@@ -54,9 +27,9 @@ export function ExperimentNew() {
   const [range, setRange] = useState<[number, number]>([1, 1]);
   const [replacement, setReplacement] = useState('');
   const [touched, setTouched] = useState(false);
-  const [models, setModels] = useState<string[]>([]);
-  const [scenario, setScenario] = useState('');
-  const [attempts, setAttempts] = useState(3);
+  const [models, setModels] = useState<string[]>(sp.get('models') ? (sp.get('models') as string).split(',').filter(Boolean).slice(0, 2) : []);
+  const [scenario, setScenario] = useState(sp.get('scenario') ?? '');
+  const [attempts, setAttempts] = useState(Math.min(5, Math.max(1, Number(sp.get('attempts')) || 3)));
   const [budget, setBudget] = useState(3);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -68,29 +41,30 @@ export function ExperimentNew() {
 
   const content = useMemo(() => ver.data?.version.pages.find((p) => p.name === (page || ver.data?.version.pages[0]?.name))?.content ?? '', [ver.data, page]);
   const lines = useMemo(() => content.split('\n'), [content]);
-  const stale = useMemo(() => ver.data?.version.parsed.drift.find((d) => d.kind === 'STALE' && d.area === 'endpoint' && d.evidence.length > 0), [ver.data]);
+  const suspect = useMemo(() => {
+    const v = ver.data?.version;
+    const name = v?.pages[0]?.name;
+    if (!v || !name) return null;
+    return nextSuspect(v.parsed.drift, name, (v.pages[0]?.content ?? '').split('\n'));
+  }, [ver.data]);
+  const stale = suspect?.drift;
 
-  // Start with the stale endpoint sentence if the documentation has one.
+  // Start with the next defect the parser found: a stale endpoint first, then (once that is fixed) the authentication text.
   useEffect(() => {
     if (!ver.data) return;
     const name = ver.data.version.pages[0]?.name ?? '';
     setPage(name);
-    if (stale) {
-      const evLines = stale.evidence.filter((e) => e.page === name).map((e) => e.startLine);
-      if (evLines.length) {
-        const ls = (ver.data.version.pages.find((p) => p.name === name)?.content ?? '').split('\n');
-        const [s, e] = spanFor(ls, evLines);
-        setRange([s, e]);
-        setReplacement(suggestReplacement(ls.slice(s - 1, e).join('\n'), stale));
-        setTouched(false);
-        return;
-      }
+    if (suspect) {
+      const ls = (ver.data.version.pages.find((p) => p.name === name)?.content ?? '').split('\n');
+      setRange([suspect.startLine, suspect.endLine]);
+      setReplacement(suggestReplacement(ls.slice(suspect.startLine - 1, suspect.endLine).join('\n'), suspect.drift));
+      setTouched(false);
+      return;
     }
     setRange([1, 1]);
     setReplacement(lines[0] ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ver.data?.version.id]);
-
   useEffect(() => {
     if (project.data && !scenario) setScenario(project.data.scenarios.find((s) => s.slug === 'get-customer')?.slug ?? project.data.scenarios[0]?.slug ?? '');
   }, [project.data, scenario]);

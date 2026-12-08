@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api';
 import { useReducedMotion } from './hooks';
 
 /** The grey diagram panel: faint grid, concentric rings, floating feature cards around a central tile. */
@@ -42,17 +40,8 @@ function Glyph({ kind }: { kind: 'sentence' | 'api' | 'pr' }) {
 
 export function HeroPanel() {
   const nav = useNavigate();
-  const [busy, setBusy] = useState(false);
   const still = useReducedMotion();
-  const sentence = async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ workspaceId: string; versionId: string }>('/api/demo/seed', { method: 'POST' });
-      nav(`/app/p/${r.workspaceId}/experiment/new?version=${r.versionId}`);
-    } catch {
-      nav('/app');
-    }
-  };
+  const sentence = () => nav('/try'); // a free, private, simulated copy: no sign-in and no paid model
   const xs = Array.from({ length: 9 }, (_, i) => i * 129);
   const ys = Array.from({ length: 6 }, (_, i) => i * 86);
   return (
@@ -92,11 +81,11 @@ export function HeroPanel() {
           ))}
       </svg>
 
-      <button type="button" className="ox-fcard" style={{ left: '40.4%', top: '18.6%', width: '19.2%' }} onClick={() => void sentence()} disabled={busy}>
+      <button type="button" className="ox-fcard" style={{ left: '40.4%', top: '18.6%', width: '19.2%' }} onClick={sentence}>
         <Dots kind="sentence" />
         <span className="row">
           <Glyph kind="sentence" />
-          {busy ? 'Preparing…' : 'Change one sentence'}
+          Change one sentence
         </span>
       </button>
       <Link to="/app/contract" className="ox-fcard" style={{ left: '21.3%', top: '66.3%', width: '19.7%' }}>

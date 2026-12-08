@@ -10,6 +10,7 @@ import { api, ApiError } from '../lib/api';
 import { pct } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import type { HeatmapResponse, RunLabel, WorkspaceSummary } from '../lib/types';
+import { experimentIntro, isLimitedEvidence, verdictTitle, type ExperimentResponse } from '@shared/experiment';
 import { Workflow } from '../landing/Workflow';
 import { CountUp, Marks, useReveal } from '../landing/hooks';
 import { CubeCluster, HatchCircle, IsoChip } from '../landing/IsoArt';
@@ -228,6 +229,35 @@ function Measures() {
   );
 }
 
+/** The featured, recorded experiment, with a free way for any visitor to try an edit of their own. */
+function Recording() {
+  const featured = useApi<{ token: string | null }>('/api/public/featured', { anonymous: true });
+  const token = featured.data?.token ?? null;
+  const exp = useApi<ExperimentResponse>(token ? `/api/public/experiments/${token}` : null, { anonymous: true });
+  const d = exp.data;
+  const headline = d ? verdictTitle(d.rows, d.overall, isLimitedEvidence(d.rows)) : null;
+  return (
+    <Panel title="Recorded experiment" aside={d ? <ModeBadge label={d.experiment.label} /> : undefined}>
+      <div className="grid gap-5 md:grid-cols-[1.4fr_1fr]">
+        <div className="space-y-2">
+          {headline ? (
+            <>
+              <p className="text-lg font-semibold text-paper">{headline}</p>
+              <p className="text-sm text-paper-dim">{d ? experimentIntro(d.experiment) : ''} Every request is recorded, and the result is read from those records.</p>
+            </>
+          ) : (
+            <p className="text-sm text-paper-dim">Change one sentence of the documentation and compare how two agents use the old and the new version. The sandbox records every request and checks it against the API contract.</p>
+          )}
+        </div>
+        <div className="flex flex-col items-start gap-2">
+          <Link to="/try" className="lp-btn accent">Try your own edit with the scripted agents</Link>
+          <p className="text-xs text-mute">Simulated: scripted agents, not language models. You get a private copy, with no sign-in and no cost.</p>
+          {token && <Link to={`/x/${token}`} className="text-sm text-cyan underline-offset-2 hover:underline">Open the recorded experiment</Link>}
+        </div>
+      </div>
+    </Panel>
+  );
+}
 function ExampleReport({ dash }: { dash: Dash | null }) {
   const demo = dash?.workspaces.find((w) => w.is_demo && w.latest_run_id);
   const heat = useApi<HeatmapResponse>(demo?.latest_run_id ? `/api/runs/${demo.latest_run_id}/heatmap?rows=scenario` : null, { anonymous: true });
@@ -304,14 +334,7 @@ const FEATURES: Feature[] = [
 
 function Features({ dash }: { dash: Dash | null }) {
   const nav = useNavigate();
-  const sentence = async () => {
-    try {
-      const r = await api<{ workspaceId: string; versionId: string }>('/api/demo/seed', { method: 'POST' });
-      nav(`/app/p/${r.workspaceId}/experiment/new?version=${r.versionId}`);
-    } catch {
-      nav('/app');
-    }
-  };
+  const sentence = () => nav('/try'); // free, private and SIMULATED: works without an admin token
   return (
     <section className="lp-dark" aria-labelledby="features-h">
       <div className="lp-row" data-n="11" id="example">
@@ -324,7 +347,10 @@ function Features({ dash }: { dash: Dash | null }) {
           </h2>
         </div>
         <div className="lp-frame lp-inset" style={{ paddingBottom: 56 }} data-reveal>
-          <ExampleReport dash={dash} />
+          <div className="space-y-6">
+            <Recording />
+            <ExampleReport dash={dash} />
+          </div>
         </div>
       </div>
       <div className="lp-row" data-n="12" id="features">
@@ -356,7 +382,7 @@ function Features({ dash }: { dash: Dash | null }) {
                 </>
               );
               return f.action ? (
-                <button key={f.n} className="lp-card" data-reveal style={{ ['--i' as string]: i }} onClick={() => void sentence()}>
+                <button key={f.n} className="lp-card" data-reveal style={{ ['--i' as string]: i }} onClick={sentence}>
                   {inner}
                 </button>
               ) : (

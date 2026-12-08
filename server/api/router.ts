@@ -17,6 +17,7 @@ import { cancelRun, claimUnit, createRun, estimateRun, getEvents, getRun, getRun
 import { estimateTokens, renderSnapshot } from '../ingest/parse.ts';
 import { createCustomProject, getContractKind, getCustomContract, getPassages } from '../services/docs.ts';
 import { addAttempt, assertPublicRun, buildExperimentResponse, createExperiment, experimentMarkdown, getExperimentRow, getPublishedRow, listExperiments, publishExperiment, unpublishExperiment } from '../services/experiments.ts';
+import { assertTrialRun, createTrial, createTrialExperiment, describeTrial, getTrialExperiment, getTrialWorkspace } from '../services/trials.ts';
 import { buildCustomContract, getPath, leafPaths, listGetOperations, parseSpec } from '../sandbox/custom.ts';
 import { WEATHER_ANSWER_FIELDS, WEATHER_DOCS, WEATHER_EXAMPLE_RESPONSE, WEATHER_SIM_INPUTS, WEATHER_SPEC, WEATHER_TASK } from '../sample/weather.ts';
 import { ACMEPAY_EXAMPLE_PR } from '../sample/acmepay-pr.ts';
@@ -133,6 +134,13 @@ function sse(run: (send: (event: unknown) => void) => Promise<void>, signal?: Ab
 }
 
 // ---------------------------------------------------------------- routes
+/** The tasks a documentation workspace can be tested against: the AcmePay set, or the one task of a custom contract. */
+async function workspaceScenarios(db: Db, workspaceId: string) {
+  const kind = await getContractKind(db, workspaceId);
+  const custom = kind === 'custom' ? await getCustomContract(db, workspaceId) : null;
+  const scenarios = kind === 'acmepay' ? SCENARIOS.map((s) => ({ slug: s.slug, title: s.title, exercises: s.exercises, kind: s.kind })) : custom ? [{ slug: custom.scenario.slug, title: custom.scenario.title, exercises: custom.scenario.exercises, kind: 'custom' }] : [];
+  return { kind, custom, scenarios };
+}
 const routes: Route[] = [
   {
     method: 'GET',
@@ -229,14 +237,20 @@ const routes: Route[] = [
   },
   {
     method: 'GET',
+    re: /^\/api\/versions\/([^/]+)\/scenarios$/,
+    handler: async (c) => {
+      const v = await getVersion(c.db, id(c));
+      const { kind, scenarios } = await workspaceScenarios(c.db, v.workspace_id);
+      return json({ versionId: v.id, workspaceId: v.workspace_id, contractKind: kind, scenarios });
+    },
+  },  {
+    method: 'GET',
     re: /^\/api\/workspaces\/([^/]+)$/,
     handler: async (c) => {
       const wid = id(c);
       const [ws] = await c.db.query('SELECT * FROM workspaces WHERE id=$1', [wid]);
       if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
-      const kind = await getContractKind(c.db, wid);
-      const custom = kind === 'custom' ? await getCustomContract(c.db, wid) : null;
-      const scenarios = kind === 'acmepay' ? SCENARIOS.map((s) => ({ slug: s.slug, title: s.title, exercises: s.exercises, kind: s.kind })) : custom ? [{ slug: custom.scenario.slug, title: custom.scenario.title, exercises: custom.scenario.exercises, kind: 'custom' }] : [];
+      const { kind, custom, scenarios } = await workspaceScenarios(c.db, wid);
       return json({ workspace: ws, contractKind: kind, contract: custom ? { name: custom.api_name, operation: custom.operation } : null, scenarios, versions: await listVersions(c.db, wid), runs: await listRuns(c.db, wid), experiments: await listExperiments(c.db, wid) });
     },
   },
@@ -571,6 +585,54 @@ const routes: Route[] = [
       const b = parse(z.object({ runId: uuid, modelRunId: uuid, scenario: z.string().max(80) }), await readJson(c.req));
       const exp = await getPublishedRow(c.db, c.params[0] as string);
       await assertPublicRun(c.db, exp, b.runId);
+      const unit = await claimUnit(c.db, b.runId, b.modelRunId, b.scenario);
+      return sse(async (send) => {
+        await runClaimedUnit(c.db, unit, send, c.deps.unitDeps);
+      }, c.req.signal);
+    },
+  },
+  // ------------------------------------------------------------ public visitor trials: free, isolated, SIMULATED (scripted agents only)
+  {
+    method: 'POST',
+    re: /^\/api\/public\/trials$/,
+    limit: { key: 'public-trial', perMinute: 4 },
+    handler: async (c) => json(await createTrial(c.db), 201),
+  },
+  {
+    method: 'GET',
+    re: /^\/api\/public\/trials\/([^/]+)$/,
+    limit: { key: 'public-read', perMinute: 60 },
+    handler: async (c) => json(await describeTrial(c.db, await getTrialWorkspace(c.db, c.params[0] as string))),
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/public\/trials\/([^/]+)\/experiments$/,
+    limit: { key: 'public-trial-experiment', perMinute: 6 },
+    handler: async (c) => {
+      const b = parse(z.object({ page: z.string().max(200), startLine: z.number().int(), endLine: z.number().int(), replacement: z.string().max(6000) }), await readJson(c.req));
+      const ws = await getTrialWorkspace(c.db, c.params[0] as string);
+      const r = await createTrialExperiment(c.db, ws, b);
+      return json(r, r.reused ? 200 : 201);
+    },
+  },
+  {
+    method: 'GET',
+    re: /^\/api\/public\/trials\/([^/]+)\/experiments\/([^/]+)$/,
+    limit: { key: 'public-read', perMinute: 90 },
+    handler: async (c) => {
+      const ws = await getTrialWorkspace(c.db, c.params[0] as string);
+      return json(await buildExperimentResponse(c.db, await getTrialExperiment(c.db, ws, c.params[1] as string), true));
+    },
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/public\/trials\/([^/]+)\/experiments\/([^/]+)\/execute$/,
+    limit: { key: 'public-execute', perMinute: 90 },
+    handler: async (c) => {
+      const b = parse(z.object({ runId: uuid, modelRunId: uuid, scenario: z.string().max(80) }), await readJson(c.req));
+      const ws = await getTrialWorkspace(c.db, c.params[0] as string);
+      const exp = await getTrialExperiment(c.db, ws, c.params[1] as string);
+      await assertTrialRun(c.db, exp.id, b.runId);
       const unit = await claimUnit(c.db, b.runId, b.modelRunId, b.scenario);
       return sse(async (send) => {
         await runClaimedUnit(c.db, unit, send, c.deps.unitDeps);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { attemptsText, observedScore, thinEvidence, type ExperimentResponse, type ExperimentRow, type Verdict } from '@shared/experiment';
+import { attemptsText, observedScore, isLimitedEvidence, thinEvidence, verdictTitle, type ExperimentResponse, type ExperimentRow, type Verdict } from '@shared/experiment';
 import { DiffView } from './DiffView';
 import { DivergencePanel } from './DivergencePanel';
 import { Button, ModeBadge, Panel, Tag, cx } from './ui';
@@ -26,7 +26,7 @@ function headline(d: ExperimentResponse): string {
 }
 
 function Summary({ d }: { d: ExperimentResponse }) {
-  const limited = d.rows.some(r => thinEvidence(r) || r.pairs === 0 || r.excludedPairs > 0);
+  const limited = isLimitedEvidence(d.rows);
   const v = limited ? { text: 'Limited evidence', tone: 'neutral' as const } : VERDICT[d.overall];
   const pairs = d.rows.reduce((n, r) => n + r.pairs, 0);
   const identical = d.rows.reduce((n, r) => n + r.identicalPairs, 0);
@@ -35,7 +35,7 @@ function Summary({ d }: { d: ExperimentResponse }) {
       <div className="flex flex-wrap items-center gap-2">
         <Tag tone={v.tone}>{v.text}</Tag>
         <span className="text-base font-semibold text-paper">
-          {limited ? 'Results from matched attempts' : d.overall === 'NO_DIFFERENCE' ? 'This edit made no measurable difference.' : d.overall === 'IMPROVED' ? 'The replacement helped.' : d.overall === 'REGRESSED' ? 'The change made things worse.' : d.overall === 'MIXED' ? 'Some tasks improved and some regressed.' : 'Not enough finished attempts to say.'}
+          {verdictTitle(d.rows, d.overall, limited)}
         </span>
       </div>
       <p className="mt-1 text-sm text-paper-dim">{headline(d)}</p>
@@ -73,7 +73,7 @@ export function ExperimentView({
   actions,
 }: {
   data: ExperimentResponse;
-  mode: 'owner' | 'public';
+  mode: 'owner' | 'public' | 'trial';
   token?: string;
   onChanged: () => void;
   actions?: React.ReactNode;
@@ -132,6 +132,7 @@ export function ExperimentView({
         <Tag tone="cyan">{baseLabel} → {headLabel}</Tag>
         <Tag>{e.kind === 'sentence' ? 'single-sentence experiment' : 'documentation PR check'}</Tag>
         {mode === 'public' && <Tag tone="infra">read-only public link</Tag>}
+        {mode === 'trial' && <Tag tone="infra">your private copy</Tag>}
         <div className="ml-auto flex gap-2">{actions}</div>
       </div>
 
@@ -243,6 +244,7 @@ export function ExperimentView({
       {selected && <DivergencePanel key={sel} cells={data.cells} modelKey={selected.modelKey} scenario={selected.scenario} scenarioTitle={selected.scenarioTitle} baseLabel={baseLabel} headLabel={headLabel} />}
 
       {/* Run again */}
+      {mode !== 'trial' && (
       <Panel title="Run again" aside={<Tag tone="infra">separately budgeted</Tag>}>
         <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
           <div className="space-y-2 text-sm text-paper-dim">
@@ -277,6 +279,7 @@ export function ExperimentView({
           </div>
         </div>
       </Panel>
+      )}
 
       <p className="text-xs text-mute">
         Scenario set <span className="font-mono">{e.scenarioSetHash.slice(0, 8)}</span> · fixtures <span className="font-mono">{e.fixtureHash.slice(0, 8)}</span> · created {when(e.createdAt)}{e.publishedAt ? ` · shared ${when(e.publishedAt)}` : ''}.
