@@ -1,10 +1,13 @@
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetRateLimits } from '../server/api/http.ts';
 import { handleApi } from '../server/api/router.ts';
 import { getDb, resetDbForTests } from '../server/db/client.ts';
 import { ACMEPAY_FLAWED_DOCS } from '../server/sample/acmepay-docs.ts';
 import { diverge, apiRequests } from '../shared/divergence.ts';
-import type { ExperimentResponse } from '../shared/experiment.ts';
+import { buildRows, observedScore, experimentIntro, type ExperimentResponse } from '../shared/experiment.ts';
 
 process.env.WT_DB = 'memory';
 process.env.WT_LOG_SILENT = '1';
@@ -88,6 +91,40 @@ describe('Test this sentence', () => {
     expect(row('doc-explorer').verdict).toBe('NO_DIFFERENCE'); // ...so the final score alone hides the difference
     expect(row('doc-explorer').extraRequests).toBeLessThan(0); // but the edit saved it requests
     expect(done.overall).toBe('IMPROVED');
+  });
+  it('scores only matching completed attempts and reports the single observed pair', async () => {
+    const view = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));
+    expect(experimentIntro(view.experiment)).toMatch(/Two scripted agents.*three scheduled attempts/);
+    const cells = view.cells.filter(c => c.modelKey === 'doc-follower');
+    for (const c of cells) {
+      c.mode = 'LIVE';
+      c.traces[c.variant === 'base' ? 1 : 2]!.outcome = 'INFRA_FAILURE';
+    }
+    const row = buildRows(cells, {})[0]!;
+    expect(row).toMatchObject({ pairs: 1, excludedPairs: 2, matchedBasePasses: 0, matchedHeadPasses: 1 });
+    expect(observedScore(row)).toBe('Observed 1/1 vs 0/1 (replacement vs original)');
+    cells[0]!.traces[0]!.outcome = 'INFRA_FAILURE';
+    expect(buildRows(cells, {})[0]!.verdict).toBe('INCONCLUSIVE');
+  });
+
+  it('exits the PR check with code 2 when every provider attempt fails', async () => {
+    const view = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));
+    for (const cell of view.cells) for (const tr of cell.traces) tr.outcome = 'INFRA_FAILURE';
+    view.rows = buildRows(view.cells, {});
+    expect(view.rows.every(r => r.verdict === 'INCONCLUSIVE')).toBe(true);
+    const server = createServer((req, res) => {
+      res.end(req.method === 'POST' ? JSON.stringify({ id: expId }) : req.url?.endsWith('.md') ? 'Infrastructure failures' : JSON.stringify(view));
+    });
+    server.listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing test port');
+      const child = spawn(process.execPath, ['scripts/pr-check.mjs', '--url', `http://127.0.0.1:${address.port}`, '--version', versionId, '--diff', 'README.md', '--scenarios', 'get-customer']);
+      expect((await once(child, 'close'))[0]).toBe(2);
+    } finally {
+      server.close();
+    }
   });
   it('aligns traces at the first differing request', async () => {
     const done = await j<ExperimentResponse>(await call('GET', `/api/experiments/${expId}`));

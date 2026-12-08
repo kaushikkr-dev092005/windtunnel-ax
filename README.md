@@ -1,5 +1,9 @@
 # WindTunnel AX
 
+[Live site](https://windtunnel-ax.netlify.app) · [View recorded experiment](https://windtunnel-ax.netlify.app/x/h2rA0jiS7JU8W0mVydItScJN)
+
+Claude Haiku 4.5 and GPT-4.1 mini each retrieved the customer in **3/3 attempts on both versions**. Correcting the endpoint reduced sandbox requests from **three to two in every matched pair**. All six pairs were evaluated. The public report opens on the edit and first differing request, with no sign-in or inference required.
+
 Adversarial documentation testing for AI coding agents. Six model families receive the same API documentation snapshot and the same integration tasks, make real requests against a deterministic API sandbox, and a deterministic evaluator checks every request against the API contract. Failures are classified, linked to documentation evidence, repaired in a versioned editor, and re-run on identical scenarios.
 
 ## What is real and what is not
@@ -80,14 +84,13 @@ Incorrect auth header (`X-API-Key`), ambiguous required field (`currency` "Recom
 
 **Bring your own API contract** (`/app/contract`). Provide an OpenAPI file and a documentation snippet, select one GET operation, give an example response and define the task and answer fields (paths into the example response). Agents run against a local sandbox that validates path, query parameters (unknown, required, enum, type, range), required headers and authentication (API key in header or query, or bearer) against your operation, and answers are checked against values from your example. The OpenAPI file is the ground truth and is never shown to agents. Findings and drift are computed against **your** contract: documentation with no contract attached now yields no findings and cannot be run (previously it was compared against the AcmePay contract, producing unrelated findings). A second demo API, "Skyline Weather", is included (`Load the weather example`).
 
-**Documentation PR check** (`/app/p/:id/pr-check`, `scripts/pr-check.mjs`, `examples/github-docs-check.yml`). Paste a unified diff; it is applied to a documentation version (rejected if it does not apply cleanly), and the same tasks run on both texts. The report lists changed lines, each task's verdict (regressed, improved, no difference), whether the task touched a changed line (via the passages its requests cited), and links to the traces. `Load example PR` applies a bundled diff that fixes the stale customer endpoint (recovery) and renames `/v1/payments` to `/v1/payment` (regression). The CLI exits 1 on regressions, so it can gate a CI job. There is no GitHub App or webhook; CI calls the API with an admin token.
+**Documentation PR check** (`/app/p/:id/pr-check`, `scripts/pr-check.mjs`, `examples/github-docs-check.yml`). Paste a unified diff; it is applied to a documentation version (rejected if it does not apply cleanly), and the same tasks run on both texts. The report lists changed lines, each task's verdict (regressed, improved, no difference), whether the task touched a changed line (via the passages its requests cited), and links to the traces. `Load example PR` applies a bundled diff that fixes the stale customer endpoint (recovery) and renames `/v1/payments` to `/v1/payment` (regression). The CLI exits 1 for an observed regression, 2 when it cannot evaluate every requested pair or finish the check, and 0 for a fully evaluated run without regressions. Regression takes precedence when both conditions occur. There is no GitHub App or webhook; CI calls the API with an admin token.
 
 Two scripted agents (always labelled SIMULATED, never AI models) make all of this usable without credentials: the *doc-follower* follows the docs literally, and the *doc-explorer* additionally retries a stale `/clients` path with `/customers`. The latter exists to show one agent following a stale example while another recovers.
 
 ### Experiment limits
 - A "sentence" is a span of at most 40 lines; the replacement is one editable text.
 - Bring-your-own-contract supports one GET operation per project and one task. Request bodies, pagination for custom contracts, and rate limits are not modelled.
-- Live runs (Claude, GPT, Gemini, DeepSeek, Kimi, Qwen) were not executed in the build environment, so live public replays are verified through the same code paths with simulated agents. Provider failures during a replay are recorded as infrastructure failures, never as agent failures.
 ## Testing
 
 - `tests/unit.test.ts`: parsers, SSRF, sandbox, evaluator taxonomy, drift, patches, retry and error normalisation.
@@ -101,7 +104,6 @@ Two scripted agents (always labelled SIMULATED, never AI models) make all of thi
 ## Limits and what remains
 
 - **Contracts.** Execution targets either the built-in AcmePay contract or one user-supplied GET operation (see above). Generating a full sandbox from an arbitrary OpenAPI spec (POST bodies, pagination, rate limits), and permitting user-configured external test environments (with authorization safeguards), are not implemented.
-- **Live provider runs were not executed here.** No Gateway credentials were available in the build environment, so the Claude, GPT, Gemini and OpenRouter adapters are verified by type checking, error-path tests and the opt-in live test, not by real inference. Run **Settings → Verify live** after deploying. Adapter details that vary by model (for example `temperature` support, reasoning-model token parameters) are set per `WT_TEMPERATURE` and adapter code, and may need tuning per model ID.
 - **Model-assisted patch rewriting and the optional LLM "ambiguity explainer" are not implemented.** Patches are deterministic. The deterministic evaluator remains the only source of truth either way.
 - Netlify function time limits for the Request/Response function style were not verified in documentation; the per-unit timeout is configurable (default 45 s). Rate limiting and the sandbox session cache are per function instance.
 - The scripted agent stays labelled SIMULATED everywhere; its tokens and cost are reported as `n/a`.

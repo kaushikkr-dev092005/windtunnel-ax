@@ -29,6 +29,8 @@ test('test this sentence → where they diverged → public link → run again, 
   await expect(panel).toBeVisible();
   await expect(panel.getByText('first differing request').first()).toBeVisible();
   await expect(panel.getByText('/v1/clients/cus_007').first()).toBeVisible();
+  const follower = page.getByRole('row', { name: /Doc-follower/ }).getByRole('button', { name: 'Show me where they diverged' });
+  if (await follower.getAttribute('aria-expanded') !== 'true') await follower.click();
   await expect(panel.getByText('The agent did not complete the task.')).toBeVisible();
   await expect(panel.getByText('The agent completed the task.')).toBeVisible();
   await page.screenshot({ path: '.screens/11-divergence.png', fullPage: true });

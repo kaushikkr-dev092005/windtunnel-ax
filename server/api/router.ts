@@ -530,6 +530,18 @@ const routes: Route[] = [
   // ------------------------------------------------------------ public, read-only experiment links (no admin token)
   {
     method: 'GET',
+    re: /^\/api\/public\/featured$/,
+    limit: { key: 'public-read', perMinute: 60 },
+    handler: async (c) => {
+      const [row] = await c.db.query<{ share_token: string }>(
+        "SELECT share_token FROM experiments WHERE idempotency_key=$1 AND published_at IS NOT NULL AND label='LIVE' AND share_token IS NOT NULL ORDER BY published_at DESC LIMIT 1",
+        ['homepage-gateway-customer-v1'],
+      );
+      return json({ token: row?.share_token ?? null });
+    },
+  },
+  {
+    method: 'GET',
     re: /^\/api\/public\/experiments\/([^/]+)$/,
     limit: { key: 'public-read', perMinute: 60 },
     handler: async (c) => json(await buildExperimentResponse(c.db, await getPublishedRow(c.db, c.params[0] as string), false)),

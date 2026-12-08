@@ -22,30 +22,43 @@ async function call(method, path, body) {
   return path.endsWith('.md') ? text : JSON.parse(text);
 }
 
-const scenarios = args.scenarios ? args.scenarios.split(',') : (await call('GET', '/api/scenarios')).scenarios.map((s) => s.slug).slice(0, 6);
-const created = await call('POST', '/api/experiments', {
-  kind: 'pr',
-  versionId: args.version,
-  models: (args.models ?? 'doc-follower').split(','),
-  scenarios,
-  attempts: Number(args.attempts ?? 1),
-  replayBudget: 0,
-  confirmLive: args['confirm-live'] === 'true',
-  diff: readFileSync(args.diff, 'utf8'),
-  idempotencyKey: args.key,
+async function main() {
+  const scenarios = args.scenarios ? args.scenarios.split(',') : (await call('GET', '/api/scenarios')).scenarios.map((s) => s.slug).slice(0, 6);
+  const created = await call('POST', '/api/experiments', {
+    kind: 'pr',
+    versionId: args.version,
+    models: (args.models ?? 'doc-follower').split(','),
+    scenarios,
+    attempts: Number(args.attempts ?? 1),
+    replayBudget: 0,
+    confirmLive: args['confirm-live'] === 'true',
+    diff: readFileSync(args.diff, 'utf8'),
+    idempotencyKey: args.key,
+  });
+  let view = await call('GET', `/api/experiments/${created.id}`);
+  for (const u of view.pendingUnits) {
+    const res = await fetch(`${base}/api/runs/${u.runId}/execute`, { method: 'POST', headers, body: JSON.stringify({ runId: u.runId, modelRunId: u.modelRunId, scenario: u.scenario }) });
+    if (!res.ok && res.status !== 409) throw new Error(`execute ${u.modelKey}/${u.scenario} -> ${res.status} ${(await res.text()).slice(0, 200)}`);
+    await res.text();
+  }
+  view = await call('GET', `/api/experiments/${created.id}`);
+  const md = await call('GET', `/api/experiments/${created.id}/report.md`);
+  console.log(md);
+  if (args.out) writeFileSync(args.out, md);
+  const regressed = view.rows.filter((r) => r.verdict === 'REGRESSED');
+  if (regressed.length) {
+    console.error(`\n${regressed.length} task(s) regressed: ${regressed.map((r) => `${r.modelKey}/${r.scenario}`).join(', ')}`);
+    process.exit(1);
+  }
+
+  const expectedRows = view.experiment.models.length * view.experiment.scenarios.length;
+  if (!expectedRows || view.rows.length !== expectedRows || view.pendingUnits.length ||
+      view.rows.some(r => r.verdict === 'INCONCLUSIVE' || r.pairs < view.experiment.attempts || r.excludedPairs > 0)) {
+    console.error('Could not evaluate every requested comparison. See the excluded attempts in the report.');
+    process.exitCode = 2;
+  }
+}
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 2;
 });
-let view = await call('GET', `/api/experiments/${created.id}`);
-for (const u of view.pendingUnits) {
-  const res = await fetch(`${base}/api/runs/${u.runId}/execute`, { method: 'POST', headers, body: JSON.stringify({ runId: u.runId, modelRunId: u.modelRunId, scenario: u.scenario }) });
-  if (!res.ok && res.status !== 409) throw new Error(`execute ${u.modelKey}/${u.scenario} -> ${res.status} ${(await res.text()).slice(0, 200)}`);
-  await res.text();
-}
-view = await call('GET', `/api/experiments/${created.id}`);
-const md = await call('GET', `/api/experiments/${created.id}/report.md`);
-console.log(md);
-if (args.out) writeFileSync(args.out, md);
-const regressed = view.rows.filter((r) => r.verdict === 'REGRESSED');
-if (regressed.length) {
-  console.error(`\n${regressed.length} task(s) regressed: ${regressed.map((r) => `${r.modelKey}/${r.scenario}`).join(', ')}`);
-  process.exit(1);
-}

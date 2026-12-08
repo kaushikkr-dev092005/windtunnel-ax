@@ -68,6 +68,9 @@ export interface ExperimentRow {
   verdict: Verdict;
   /** Attempt pairs (same attempt number in both variants) with an identical request sequence. */
   pairs: number;
+  matchedBasePasses: number;
+  matchedHeadPasses: number;
+  excludedPairs: number;
   identicalPairs: number;
   /** Mean API requests per attempt (head minus base), or null without data. */
   extraRequests: number | null;
@@ -133,7 +136,7 @@ export function tallyTraces(traces: ExperimentTrace[]): Tally {
   return t;
 }
 
-export function rowVerdict(base: Tally, head: Tally): Verdict {
+export function rowVerdict(base: Pick<Tally, 'attempted' | 'completed'>, head: Pick<Tally, 'attempted' | 'completed'>): Verdict {
   if (base.attempted === 0 || head.attempted === 0) return 'INCONCLUSIVE';
   const b = base.completed / base.attempted;
   const h = head.completed / head.attempted;
@@ -159,6 +162,9 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
     const head = find('head');
     const bt = tallyTraces(base?.traces ?? []);
     const ht = tallyTraces(head?.traces ?? []);
+    const attemptNumbers = new Set([...(base?.traces ?? []), ...(head?.traces ?? [])].map(t => t.attempt));
+    let matchedBasePasses = 0;
+    let matchedHeadPasses = 0;
     let pairs = 0;
     let identical = 0;
     let reqDelta = 0;
@@ -166,11 +172,30 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
       const hTrace = head?.traces.find((t) => t.attempt === bTrace.attempt);
       if (!hTrace || bTrace.status !== 'DONE' || hTrace.status !== 'DONE' || bTrace.outcome === 'INFRA_FAILURE' || hTrace.outcome === 'INFRA_FAILURE' || bTrace.outcome === 'NOT_RUN' || hTrace.outcome === 'NOT_RUN') continue;
       pairs++;
+      if (bTrace.outcome === 'PASS') matchedBasePasses++;
+      if (hTrace.outcome === 'PASS') matchedHeadPasses++;
       if (diverge(bTrace.calls, hTrace.calls).kind === 'identical') identical++;
       reqDelta += apiRequests(hTrace.calls) - apiRequests(bTrace.calls);
     }
-    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict(bt, ht), pairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null };
+    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict({ attempted: pairs, completed: matchedBasePasses }, { attempted: pairs, completed: matchedHeadPasses }), pairs, matchedBasePasses, matchedHeadPasses, excludedPairs: attemptNumbers.size - pairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null };
   });
 }
 
 export const attemptsText = (t: Tally): string => (t.attempted === 0 ? (t.pending ? 'pending' : t.infra ? 'infrastructure failure' : 'not run') : `${t.completed} of ${t.attempted} attempt${t.attempted === 1 ? '' : 's'}`);
+
+export function observedScore(r: ExperimentRow): string {
+  return `Observed ${r.matchedHeadPasses}/${r.pairs} vs ${r.matchedBasePasses}/${r.pairs} (replacement vs original)`;
+}
+
+export const thinEvidence = (r: ExperimentRow) => r.mode === 'LIVE' && r.pairs === 1;
+
+export function experimentIntro(e: ExperimentMeta): string {
+  const count = (n: number) => ['zero', 'one', 'two', 'three', 'four', 'five'][n] ?? String(n);
+  const agents = (mode: 'LIVE' | 'SIMULATED', label: string) => {
+    const n = e.models.filter(m => m.mode === mode).length;
+    return n ? `${count(n)} ${label}${n === 1 ? '' : 's'}` : '';
+  };
+  const who = [agents('LIVE', 'Gateway model'), agents('SIMULATED', 'scripted agent')].filter(Boolean).join(' and ');
+  const subject = e.kind === 'pr' ? `the documentation diff across ${count(e.scenarios.length)} task${e.scenarios.length === 1 ? '' : 's'}` : `the edit to ${e.target?.page ?? 'the documentation'} for “${e.scenarios[0]?.title ?? 'the selected task'}”`;
+  return `${who.charAt(0).toUpperCase() + who.slice(1)} tested ${subject}, with ${count(e.attempts)} scheduled attempt${e.attempts === 1 ? '' : 's'} per version for each agent and task.`;
+}

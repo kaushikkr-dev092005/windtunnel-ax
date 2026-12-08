@@ -6,7 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { applyPatch, parsePatch } from 'diff';
-import { buildRows, overallVerdict, tallyTraces, type ExperimentCell, type ExperimentFinding, type ExperimentMeta, type ExperimentResponse, type ExperimentTrace, type ChangedHunk } from '../../shared/experiment.ts';
+import { thinEvidence, observedScore, buildRows, overallVerdict, tallyTraces, type ExperimentCell, type ExperimentFinding, type ExperimentMeta, type ExperimentResponse, type ExperimentTrace, type ChangedHunk } from '../../shared/experiment.ts';
 import { apiRequests } from '../../shared/divergence.ts';
 import type { DocPage, ModelAvailability, RunLabel, RunLimits, TraceToolCall } from '../../shared/types.ts';
 import type { Db, Queryable } from '../db/client.ts';
@@ -450,7 +450,7 @@ export function experimentMarkdown(r: ExperimentResponse, links?: { base?: strin
   const e = r.experiment;
   const out: string[] = [];
   out.push(`## WindTunnel AX: ${e.title}`, '');
-  out.push(`**Result: ${VERDICT_TEXT[r.overall]}** · docs v${e.baseVersion.number} → v${e.headVersion.number} · ${e.label} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} per model · models: ${e.models.map((m) => `${m.key} (\`${m.modelId}\`)`).join(', ')}`, '');
+  out.push(`**Result: ${r.rows.some(row => thinEvidence(row) || row.excludedPairs || !row.pairs) ? 'Limited evidence' : VERDICT_TEXT[r.overall]}** · docs v${e.baseVersion.number} → v${e.headVersion.number} · ${e.label} · ${e.attempts} attempt${e.attempts === 1 ? '' : 's'} per model · models: ${e.models.map((m) => `${m.key} (\`${m.modelId}\`)`).join(', ')}`, '');
   if (e.label !== 'LIVE') out.push('> Results labelled SIMULATED come from a scripted agent, not a language model.', '');
   if (e.kind === 'pr' && e.changedLines?.length) {
     out.push('### Changed lines', '');
@@ -468,10 +468,9 @@ export function experimentMarkdown(r: ExperimentResponse, links?: { base?: strin
     const bt = cell('base');
     const ht = cell('head');
     const link = links?.base && bt && ht ? `[before](${links.base}#${bt.metricId}) · [after](${links.base}#${ht.metricId})` : bt && ht ? `\`${bt.metricId.slice(0, 8)}\` → \`${ht.metricId.slice(0, 8)}\`` : '';
-    const t = (x: typeof row.base) => (x.attempted ? `${x.completed}/${x.attempted}` : x.pending ? 'pending' : 'n/a');
-    out.push(`| ${row.scenarioTitle} | ${row.modelKey} | ${t(row.base)} | ${t(row.head)} | ${VERDICT_TEXT[row.verdict]}${row.extraRequests ? ` (${row.extraRequests > 0 ? '+' : ''}${row.extraRequests.toFixed(1)} requests)` : ''} | ${aff ? (aff.touchesChange ? aff.lines.join(', ') || 'yes' : 'no') : '–'} | ${link} |`);
+    out.push(`| ${row.scenarioTitle} | ${row.modelKey} | ${row.matchedBasePasses}/${row.pairs} | ${row.matchedHeadPasses}/${row.pairs} | ${thinEvidence(row) ? observedScore(row) : VERDICT_TEXT[row.verdict]} (${row.excludedPairs} excluded pairs)${row.extraRequests ? ` (${row.extraRequests > 0 ? '+' : ''}${row.extraRequests.toFixed(1)} requests)` : ''} | ${aff ? (aff.touchesChange ? aff.lines.join(', ') || 'yes' : 'no') : '–'} | ${link} |`);
   }
-  out.push('', `_Counts are tasks completed / attempts. Same scenarios, fixtures (\`${e.fixtureHash.slice(0, 8)}\`), model IDs and limits in both columns._`);
+  out.push('', `_Counts are tasks completed / matched attempts. Same scenarios, fixtures (\`${e.fixtureHash.slice(0, 8)}\`), model IDs and limits in both columns._`);
   return out.join('\n');
 }
 

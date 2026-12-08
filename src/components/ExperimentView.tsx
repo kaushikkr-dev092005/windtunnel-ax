@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { attemptsText, type ExperimentResponse, type ExperimentRow, type Verdict } from '@shared/experiment';
+import { attemptsText, observedScore, thinEvidence, type ExperimentResponse, type ExperimentRow, type Verdict } from '@shared/experiment';
 import { DiffView } from './DiffView';
 import { DivergencePanel } from './DivergencePanel';
 import { Button, ModeBadge, Panel, Tag, cx } from './ui';
@@ -19,14 +19,15 @@ function headline(d: ExperimentResponse): string {
   const lines = d.rows.map((r) => {
     const name = MODEL_LABELS[r.modelKey]?.name ?? r.modelKey;
     const who = d.experiment.kind === 'pr' ? `${name} on “${r.scenarioTitle}”` : name;
-    if (r.verdict === 'INCONCLUSIVE') return `${who}: not enough finished attempts to compare`;
-    return `${who}: ${attemptsText(r.base)} → ${attemptsText(r.head)} completed the task${r.verdict === 'NO_DIFFERENCE' ? ' (same)' : ''}`;
+    const score = r.pairs ? observedScore(r) : 'No matched, completed attempts';
+    return `${who}: ${score} · ${r.excludedPairs} excluded attempt pair${r.excludedPairs === 1 ? '' : 's'}`;
   });
   return lines.join(' · ');
 }
 
 function Summary({ d }: { d: ExperimentResponse }) {
-  const v = VERDICT[d.overall];
+  const limited = d.rows.some(r => thinEvidence(r) || r.pairs === 0 || r.excludedPairs > 0);
+  const v = limited ? { text: 'Limited evidence', tone: 'neutral' as const } : VERDICT[d.overall];
   const pairs = d.rows.reduce((n, r) => n + r.pairs, 0);
   const identical = d.rows.reduce((n, r) => n + r.identicalPairs, 0);
   return (
@@ -34,17 +35,17 @@ function Summary({ d }: { d: ExperimentResponse }) {
       <div className="flex flex-wrap items-center gap-2">
         <Tag tone={v.tone}>{v.text}</Tag>
         <span className="text-base font-semibold text-paper">
-          {d.overall === 'NO_DIFFERENCE' ? 'This edit made no measurable difference.' : d.overall === 'IMPROVED' ? 'The replacement helped.' : d.overall === 'REGRESSED' ? 'The change made things worse.' : d.overall === 'MIXED' ? 'Some tasks improved and some regressed.' : 'Not enough finished attempts to say.'}
+          {limited ? 'Results from matched attempts' : d.overall === 'NO_DIFFERENCE' ? 'This edit made no measurable difference.' : d.overall === 'IMPROVED' ? 'The replacement helped.' : d.overall === 'REGRESSED' ? 'The change made things worse.' : d.overall === 'MIXED' ? 'Some tasks improved and some regressed.' : 'Not enough finished attempts to say.'}
         </span>
       </div>
       <p className="mt-1 text-sm text-paper-dim">{headline(d)}</p>
       {d.overall === 'NO_DIFFERENCE' && pairs > 0 && (
         <p className="mt-1 text-sm text-paper-dim">
-          Outcomes were equal in every comparison, and the request sequence was identical in {identical} of {pairs} attempt pair{pairs === 1 ? '' : 's'}.
+          Task completion counts were equal, and the request sequence was identical in {identical} of {pairs} attempt pair{pairs === 1 ? '' : 's'}.
           {identical < pairs ? ' The sequences that differ show the agents took a different route to the same result.' : ''}
         </p>
       )}
-      <p className="mt-2 text-xs text-mute">Counts are tasks completed out of attempts that produced a verdict. Infrastructure failures and unavailable models are excluded, never counted as success.</p>
+      <p className="mt-2 text-xs text-mute">Each pair compares the same attempt number. Both versions must return a task verdict. A pending, unavailable or infrastructure-failed attempt excludes its pair.</p>
     </div>
   );
 }
@@ -79,7 +80,7 @@ export function ExperimentView({
 }) {
   const e = data.experiment;
   // Open on the most informative row: an outcome that changed, else a request sequence that changed, else the first row.
-  const firstDiff = useMemo(() => data.rows.find((r) => r.verdict === 'IMPROVED' || r.verdict === 'REGRESSED') ?? data.rows.find((r) => r.identicalPairs < r.pairs) ?? data.rows[0], [data.rows]);
+  const firstDiff = useMemo(() => data.rows.find((r) => r.identicalPairs < r.pairs) ?? data.rows[0], [data.rows]);
   const [sel, setSel] = useState<string | null>(firstDiff ? `${firstDiff.modelKey}|${firstDiff.scenario}` : null);
   useEffect(() => {
     if (sel === null && firstDiff) setSel(`${firstDiff.modelKey}|${firstDiff.scenario}`);
@@ -189,7 +190,7 @@ export function ExperimentView({
             <tbody>
               {data.rows.map((r) => {
                 const key = `${r.modelKey}|${r.scenario}`;
-                const v = VERDICT[r.verdict];
+                const v = thinEvidence(r) ? { text: observedScore(r), tone: 'neutral' as const } : VERDICT[r.verdict];
                 const aff = data.affected[r.scenario];
                 const cell = data.cells.find((c) => c.variant === 'base' && c.modelKey === r.modelKey && c.scenario === r.scenario);
                 return (
@@ -239,7 +240,7 @@ export function ExperimentView({
         </p>
       </Panel>
 
-      {selected && <DivergencePanel cells={data.cells} modelKey={selected.modelKey} scenario={selected.scenario} scenarioTitle={selected.scenarioTitle} baseLabel={baseLabel} headLabel={headLabel} />}
+      {selected && <DivergencePanel key={sel} cells={data.cells} modelKey={selected.modelKey} scenario={selected.scenario} scenarioTitle={selected.scenarioTitle} baseLabel={baseLabel} headLabel={headLabel} />}
 
       {/* Run again */}
       <Panel title="Run again" aside={<Tag tone="infra">separately budgeted</Tag>}>

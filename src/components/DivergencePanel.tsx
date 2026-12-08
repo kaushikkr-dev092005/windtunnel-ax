@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { apiRequests, describeFields, diverge } from '@shared/divergence';
 import type { ExperimentCell, ExperimentTrace } from '@shared/experiment';
 import type { TraceToolCall } from '@shared/types';
@@ -99,12 +99,17 @@ export function DivergencePanel({ cells, modelKey, scenario, scenarioTitle, base
   const base = cells.find((c) => c.variant === 'base' && c.modelKey === modelKey && c.scenario === scenario);
   const head = cells.find((c) => c.variant === 'head' && c.modelKey === modelKey && c.scenario === scenario);
   const attempts = useMemo(() => {
-    const done = (c?: ExperimentCell) => new Set((c?.traces ?? []).filter((t) => t.status === 'DONE').map((t) => t.attempt));
+    const done = (c?: ExperimentCell) => new Set((c?.traces ?? []).filter((t) => t.status === 'DONE' && t.outcome !== 'INFRA_FAILURE' && t.outcome !== 'NOT_RUN').map((t) => t.attempt));
     const b = done(base);
     return [...done(head)].filter((a) => b.has(a)).sort((x, y) => x - y);
   }, [base, head]);
-  const [attempt, setAttempt] = useState<number | null>(null);
-  useEffect(() => setAttempt(attempts[0] ?? null), [modelKey, scenario]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [chosen, setAttempt] = useState<number | null>(null);
+  const differing = attempts.find(n => {
+    const a = base?.traces.find(t => t.attempt === n);
+    const b = head?.traces.find(t => t.attempt === n);
+    return a && b && diverge(a.calls, b.calls).kind !== 'identical';
+  });
+  const attempt = chosen !== null && attempts.includes(chosen) ? chosen : differing ?? attempts[0];
   const a = base?.traces.find((t) => t.attempt === attempt);
   const b = head?.traces.find((t) => t.attempt === attempt);
   const d = useMemo(() => (a && b ? diverge(a.calls, b.calls) : null), [a, b]);

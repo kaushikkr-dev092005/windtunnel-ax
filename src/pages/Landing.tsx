@@ -135,6 +135,8 @@ function ExampleReport() {
 }
 
 export function Landing() {
+  const featured = useApi<{ token: string | null }>('/api/public/featured', { anonymous: true });
+  const report = featured.data?.token;
   return (
     <div className="grid-bg min-h-full">
       <header className="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-5">
@@ -160,7 +162,8 @@ export function Landing() {
           This API call failed. Change one sentence in the docs and see whether two coding agents can complete the same task.
         </blockquote>
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <LinkButton to="/app/ingest" variant="primary">Stress-test your documentation</LinkButton>
+          {report && <LinkButton to={`/x/${report}`} variant="primary">View recorded experiment</LinkButton>}
+          <LinkButton to="/app/ingest" variant={report ? undefined : "primary"}>Stress-test your documentation</LinkButton>
           <TrySentence />
           <LinkButton to="/app/contract">Bring your own API</LinkButton>
           <LinkButton to="/app">Open the demo project</LinkButton>

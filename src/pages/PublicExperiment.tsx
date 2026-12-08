@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import type { ExperimentResponse } from '@shared/experiment';
+import { experimentIntro, type ExperimentResponse } from '@shared/experiment';
 import { ExperimentView } from '../components/ExperimentView';
 import { Logo } from '../components/Shell';
 import { ErrorBox, Spinner } from '../components/ui';
@@ -26,10 +26,10 @@ export function PublicExperiment() {
         ) : exp.data ? (
           <>
             <div className="mb-6 border-b border-ink-700 pb-5">
-              <div className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-cyan">Same task · same fixtures · same models · one changed sentence</div>
+              <div className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-cyan">Recorded experiment</div>
               <h1 className="max-w-4xl text-3xl font-semibold leading-tight tracking-tight">{exp.data.experiment.title}</h1>
               <p className="mt-2 max-w-3xl text-sm text-paper-dim">
-                Two coding agents were given the documentation before and after the change and asked to complete the same API task against a deterministic sandbox. Every request below is a recorded execution, judged by contract checks rather than by another model.
+                {experimentIntro(exp.data.experiment)} The sandbox recorded each request and checked it against the API contract.
               </p>
             </div>
             <ExperimentView data={exp.data} mode="public" token={token} onChanged={exp.reload} />
