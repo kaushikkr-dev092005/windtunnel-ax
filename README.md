@@ -1,0 +1,89 @@
+# WindTunnel AX
+
+Adversarial documentation testing for AI coding agents. Six model families receive the same API documentation snapshot and the same integration tasks, make real requests against a deterministic API sandbox, and a deterministic evaluator checks every request against the API contract. Failures are classified, linked to documentation evidence, repaired in a versioned editor, and re-run on identical scenarios.
+
+## What is real and what is not
+
+| Label | Meaning |
+|---|---|
+| **LIVE** | Real model inference through Netlify AI Gateway. Only appears when provider credentials are present. |
+| **SIMULATED** | The built-in scripted "doc-follower": a fixed policy that follows documented values literally. **Not a language model.** Its sandbox requests and responses are real; it exists so the whole pipeline works without credentials. |
+| **DEMO** | The fictional *AcmePay Sandbox API* sample project with deliberately flawed documentation. |
+
+Models without credentials are shown as **unavailable** and recorded as `NOT_RUN`. They are never counted as successes and never simulated. Provider/timeouts/rate-limit failures are `INFRA_FAILURE` and excluded from the success rate.
+
+## Quick start
+
+```bash
+npm install
+npm run dev            # http://localhost:5173
+```
+
+Open the app, choose **Open the demo project**, then **Launch evaluation**. With no credentials the scripted agent is preselected. Run it, open the heatmap, open **Repair studio**, generate and accept patches, apply them, **Run the same suite**, then compare.
+
+Other commands: `npm test` (unit + integration, no network or paid calls), `npm run test:e2e` (Playwright browser workflow), `npm run smoke` (HTTP smoke test against a running server), `npm run build`, `npm run db:migrate`, `WT_LIVE_TESTS=1 npm run test:live` (opt-in, billable).
+
+Node 22+ is required (developed on Node 26). On Windows PowerShell, use `npm.cmd` if script execution is restricted.
+
+## Netlify setup
+
+- **Deploy**: `netlify.toml` builds with `npm run build` and publishes `dist`. The API is one function, `netlify/functions/api.mts`, at `/api/*`. `public/_headers` sets the CSP.
+- **Database**: Netlify Database (Postgres). Migrations are in `netlify/database/migrations` and are applied by the platform before a deploy is published and on every deploy preview. Deploy previews get their own database branch, as documented by Netlify. Documentation versions are **application-level immutable rows** (enforced by triggers) and are independent of database branches: editing documentation never creates a branch.
+- **AI Gateway**: On a deployed site that has had one production deploy, Netlify injects `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` and the matching base URLs. The adapters use the official SDKs, which read them. Claude uses `@anthropic-ai/sdk`, GPT uses `openai`, Gemini uses `@google/genai`, and DeepSeek, Kimi and Qwen use the `openai` SDK against OpenRouter model IDs. Nothing is read from the browser.
+- **Required on production**: set `WT_ADMIN_TOKEN`. Without it, state-changing requests are refused (503 `ADMIN_TOKEN_REQUIRED`) so a public URL cannot spend your credits. Enter the token in **Settings** (kept in `sessionStorage` only). `WT_ALLOW_OPEN_API=1` overrides this for a private demo.
+- See `.env.example` for model ID overrides (`WT_MODEL_<FAMILY>`), `WT_DISABLE_MODELS`, and `WT_PRICING_JSON`.
+
+Default model IDs (`claude-sonnet-4-6`, `gpt-4.1`, `gemini-3.5-flash`, `deepseek/deepseek-v4-flash`, `moonshotai/kimi-k2.6`, `qwen/qwen3-235b-a22b-2507`) were listed in the [AI Gateway catalogue](https://docs.netlify.com/build/ai-gateway/overview/) when this was built. Availability is never assumed: **Settings → Verify live** makes one tiny call per configured model, and run creation records every unavailable model as such.
+
+### Local development
+
+`npm run dev` runs Vite with `@netlify/vite-plugin` (environment variables, AI Gateway and **Netlify Database emulation**; link a site with `npx netlify init` to inherit its variables and gateway keys). `/api/*` is served in-process by the same `handleApi` as the production function, because the functions emulator re-bundled on every request (7 to 17 s each) on the development machine. `npm run dev:netlify` uses the Netlify CLI emulator instead. With no `NETLIFY_DB_URL`, the app uses PGlite (real Postgres compiled to WASM) in `.data/`, and says so in Settings.
+
+## Architecture
+
+```
+shared/types.ts             types shared by browser and server
+server/
+  ingest/                   URL/file/paste input, Markdown+llms.txt parser, OpenAPI parser (passages with stable ids + line ranges)
+  security/                 SSRF-safe fetch (pinned IPs, per-hop validation), secret redaction
+  sandbox/                  AcmePay reference API (real validation), scenarios, controlled HTTP tool executor
+  models/                   provider-independent adapter interface, 4 SDK adapters, registry + availability
+  agent/                    one agent loop for every model; scripted SIMULATED agent
+  eval/                     deterministic evaluator, drift detector (docs vs contract), attribution
+  repair/                   deterministic patch generation/application
+  services/                 documentation versions, runs/units, heatmap/compare read models
+  api/                      router, auth boundary, rate limiting, SSE
+  db/                       Netlify Database / Postgres / PGlite client, transactions, migrations
+netlify/functions/api.mts   thin function wrapper
+src/                        React + Tailwind UI
+```
+
+### Key decisions
+
+- **Deterministic truth.** Pass/fail comes from sandbox responses and ground truth derived from the sandbox seed. No LLM judges success. Task-level assertions decide the outcome (`PASS` / `PARTIAL` / `FAIL`); grounding assertions (citations, declared assumptions) only produce diagnostic findings.
+- **Documentation attribution needs evidence.** A *drift detector* compares what the documentation says (extracted with passage/line evidence) with the reference contract: stale, ambiguous or missing facts. A failure is attributed to documentation (`DOC_DEFECT`, with `STALE_DOCUMENTATION` or `DOCUMENTATION_AMBIGUITY` as root cause) only when a drift item matches it. Otherwise it is `MODEL_BEHAVIOR`, or `EVALUATION_UNCERTAINTY` when most models fail without any detected drift. Confidence rises with the number of distinct models failing the same signal. Infrastructure failures are never attributed to anyone.
+- **Independence.** Each (model, scenario) unit gets a fresh sandbox session and conversation; nothing is shared. Unit order is shuffled per scenario with a seed derived from the run id and stored.
+- **Execution model.** The browser fans out one streaming `POST /api/runs/:id/execute` per unit (concurrency from run limits). A unit is claimed atomically (`PENDING→RUNNING`), so duplicates are rejected with 409, each unit is bounded by the timeout, and tool calls are persisted as they happen. Units that never report back are marked `INFRA_FAILURE` (`UNIT_LOST`) so runs cannot hang. This fits function time limits and survives a closed tab (resume continues pending units).
+- **Reproducibility.** A run stores the documentation version, scenario set hash, sandbox fixture hash, limits and model config. The compare screen refuses to call runs comparable when scenario or fixture hashes differ and warns on model/config differences. Success rate is `PASS / attempted`, where attempted excludes infra failures and unavailable models.
+- **Cost control.** Runs are created by explicit action; live models need an explicit confirmation of the estimate; limits cap turns, requests, tokens, timeout, retries, concurrency and scenarios; cancel is supported; nothing reruns after a doc edit. Cost is only shown when pricing is supplied (`WT_PRICING_JSON`); the Gateway bills in credits and rates are not guessed.
+- **Safety.** Model output is data for one HTTP tool; it is never executed. Agents can only reach `sandbox.acmepay.dev`, which is resolved in-process. Secrets are redacted in traces and logs. Zod validates request bodies, SQL is parameterised, bodies are size-limited, per-route rate limits apply (best effort, per function instance), and edits and evaluation launches are written to `audit_log`.
+
+### Planted defects in the demo documentation
+
+Incorrect auth header (`X-API-Key`), ambiguous required field (`currency` "Recommended"), misleading pagination (`page`/`per_page`), and an outdated endpoint (`/v1/clients/{id}`). It also lacks `Retry-After` handling and 422 documentation. The scripted agent scores 3 of 6 before repair and 6 of 6 after accepting the generated patches. These numbers come from persisted runs, not from fixtures.
+
+## Testing
+
+- `tests/unit.test.ts`: parsers, SSRF, sandbox, evaluator taxonomy, drift, patches, retry and error normalisation.
+- `tests/integration.test.ts`: migrations, immutability triggers, transactions, orchestration under provider auth/rate-limit/timeout failures, partial completion, duplicate requests, cancellation (before and mid-flight), lost units, API boundary, failed database connection.
+- `tests/e2e.api.test.ts`: full API workflow on real Postgres.
+- `tests/browser/workflow.spec.ts`: the ten-step workflow through the real UI.
+- `tests/live`: opt-in billable provider checks.
+
+## Limits and what remains
+
+- **Evaluation targets the built-in AcmePay contract.** Any documentation can be ingested, parsed and drift-checked against the reference contract, but real execution needs a reference sandbox for that API. Generating a sandbox from an arbitrary OpenAPI spec, and permitting user-configured external test environments (with authorization safeguards), are not implemented.
+- **Live provider runs were not executed here.** No Gateway credentials were available in the build environment, so the Claude, GPT, Gemini and OpenRouter adapters are verified by type checking, error-path tests and the opt-in live test, not by real inference. Run **Settings → Verify live** after deploying. Adapter details that vary by model (for example `temperature` support, reasoning-model token parameters) are set per `WT_TEMPERATURE` and adapter code, and may need tuning per model ID.
+- **Model-assisted patch rewriting and the optional LLM "ambiguity explainer" are not implemented.** Patches are deterministic. The deterministic evaluator remains the only source of truth either way.
+- Netlify function time limits for the Request/Response function style were not verified in documentation; the per-unit timeout is configurable (default 45 s). Rate limiting and the sandbox session cache are per function instance.
+- The scripted agent stays labelled SIMULATED everywhere; its tokens and cost are reported as `n/a`.

@@ -1,0 +1,118 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ink-950: #090a0b;
+  --color-ink-900: #0d0f10;
+  --color-ink-850: #111315;
+  --color-ink-800: #16191b;
+  --color-ink-700: #1f2326;
+  --color-ink-600: #2a2f33;
+  --color-ink-500: #3a4046;
+  --color-paper: #ece7dd;
+  --color-paper-dim: #b9b4aa;
+  --color-mute: #8a9096;
+  --color-cyan: #35e0d0;
+  --color-cyan-dim: #1d8a80;
+  --color-amber: #f2b441;
+  --color-amber-dim: #8a6420;
+  --color-pass: #58cf98;
+  --color-fail: #ff6464;
+  --color-partial: #f2b441;
+  --color-infra: #9a8cff;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink-950);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Instrument-panel grid backdrop used on the landing page and control room. */
+.grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(236, 231, 221, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(236, 231, 221, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+::selection {
+  background: rgba(53, 224, 208, 0.3);
+}
+
+*:focus-visible {
+  outline: 1.5px solid var(--color-cyan);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-600);
+  border: 2px solid var(--color-ink-900);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes wt-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.wt-sweep {
+  position: relative;
+  overflow: hidden;
+}
+.wt-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(53, 224, 208, 0.55), transparent);
+  animation: wt-sweep 1.6s linear infinite;
+}
+
+@keyframes wt-pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+.wt-live-dot {
+  animation: wt-pulse-dot 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-sweep::after,
+  .wt-live-dot {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

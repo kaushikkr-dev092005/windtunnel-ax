@@ -1,0 +1,19 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[dev]
+  command = "npm run dev"
+  targetPort = 5173
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  # Large vendor SDKs stay as real node_modules instead of being re-bundled on every build/dev request.
+  external_node_modules = ["@anthropic-ai/sdk", "openai", "@google/genai", "undici", "@netlify/database", "yaml", "zod"]
+  included_files = ["netlify/database/migrations/**"]
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
