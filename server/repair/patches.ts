@@ -280,3 +280,36 @@ function endpointSnippet(subject: string): string {
     items.length === 0 ? '' : `\n| ${first} | Type | Required | Description |\n|---|---|---|---|\n${items.map((p) => `| \`${p.name}\` | ${p.type} | ${p.required ? 'Yes' : 'No'} | ${p.note ?? ''} |`).join('\n')}\n`;
   return `\n### ${op.summary}\n\n\`${op.method} ${op.path}\`\n\nRequires \`Authorization: Bearer <api key>\`.\n${rows(op.query, 'Query parameter')}${rows(op.body, 'Field')}`;
 }
+/**
+ * Contract-agnostic patches: drift items that carry mechanical `fixes` (token replacements) are applied to the exact
+ * evidence lines. Fixes landing on the same line are merged into one patch so patches never conflict.
+ */
+export function generateFixPatches(pages: DocPage[], drift: DriftItem[]): PatchDraft[] {
+  const byName = new Map(pages.map((p) => [p.name, p]));
+  const byLine = new Map<string, { ev: EvidenceRef; fixes: { from: string; to: string }[]; drift: DriftItem[] }>();
+  for (const d of drift) {
+    if (!d.fixes?.length) continue;
+    for (const ev of d.evidence) {
+      const key = `${ev.page}:${ev.startLine}`;
+      const slot = byLine.get(key) ?? { ev, fixes: [], drift: [] };
+      slot.fixes.push(...d.fixes);
+      if (!slot.drift.includes(d)) slot.drift.push(d);
+      byLine.set(key, slot);
+    }
+  }
+  const out: PatchDraft[] = [];
+  for (const { ev, fixes, drift: ds } of byLine.values()) {
+    const original = byName.get(ev.page)?.content.split('\n')[ev.startLine - 1];
+    if (original === undefined) continue;
+    let line = original;
+    for (const f of fixes) {
+      // Word boundaries only where the token itself starts/ends with a word character (so `/forecasts` still matches after `v1`).
+      const isWord = (ch: string | undefined): boolean => !!ch && /[A-Za-z0-9_]/.test(ch);
+      const re = new RegExp(`${isWord(f.from[0]) ? '(?<![A-Za-z0-9_])' : ''}${esc(f.from)}${isWord(f.from[f.from.length - 1]) ? '(?![A-Za-z0-9_])' : ''}`, 'g');
+      line = line.replace(re, f.to);
+    }
+    if (line === original) continue;
+    out.push({ pageName: ev.page, passageId: ev.passageId, kind: 'replace', startLine: ev.startLine, original, proposed: line, reason: ds.map((d) => `${d.message} ${d.suggestion}`).join(' '), driftId: (ds[0] as DriftItem).id });
+  }
+  return out.sort((a, b) => a.pageName.localeCompare(b.pageName) || a.startLine - b.startLine);
+}

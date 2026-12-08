@@ -9,11 +9,11 @@ import { evaluateScenario, type FindingSignal, type RawFinding } from '../eval/e
 import { estimateTokens, renderSnapshot } from '../ingest/parse.ts';
 import { logger } from '../log.ts';
 import { createAdapter } from '../models/adapters.ts';
-import { DEFAULT_LIMITS, estimateCostUsd, getSpec, listAvailability, SIMULATED_SPEC } from '../models/registry.ts';
+import { DEFAULT_LIMITS, estimateCostUsd, getSpec, isSimulatedKey, listAvailability, simulatedSpec } from '../models/registry.ts';
 import type { ModelSpec, ProviderAdapter } from '../models/types.ts';
-import { fixtureHash, getScenario, SCENARIOS, scenarioHash, scenarioSetHash, type ScenarioDef } from '../sandbox/scenarios.ts';
+import { fixtureHashFor, getScenario, SCENARIOS, scenarioHash, scenarioSetHashOf, type ScenarioDef } from '../sandbox/scenarios.ts';
 import { HttpError, hashObject, seededShuffle } from '../util.ts';
-import { audit, loadParsed, type Actor } from './docs.ts';
+import { audit, getContractKind, getCustomContract, loadParsed, type Actor } from './docs.ts';
 
 export interface RunRow {
   id: string;
@@ -65,6 +65,13 @@ export interface CreateRunInput {
   idempotencyKey?: string;
   /** Required before any LIVE (billable) model is launched. */
   confirmLive?: boolean;
+  /** Experiment membership. Runs of one experiment differ only in documentation version (ariant) and ttempt. */
+  experimentId?: string;
+  variant?: 'base' | 'head';
+  attempt?: number;
+  origin?: 'owner' | 'public_replay';
+  /** Refuse to run if a model ID changed since these were recorded (keeps replays comparable). */
+  pinModelIds?: Record<string, string>;
 }
 
 const ATTEMPTED: Outcome[] = ['PASS', 'PARTIAL', 'FAIL'];
@@ -101,16 +108,28 @@ export function estimateRun(models: ModelAvailability[], scenarioCount: number, 
   };
 }
 
+/** Scenarios are resolved per workspace: AcmePay workspaces use the built-in suite, custom workspaces their own task. */
+export async function resolveScenarios(q: Queryable, workspaceId: string, slugs: string[]): Promise<ScenarioDef[]> {
+  const kind = await getContractKind(q, workspaceId);
+  if (kind === 'none') throw new HttpError(409, 'NO_CONTRACT', 'This project has no reference API contract, so there is nothing to execute against. Use "Bring your API" to attach an OpenAPI operation, or ingest the AcmePay demo documentation.');
+  if (kind === 'custom') {
+    const c = await getCustomContract(q, workspaceId);
+    if (!c || slugs.some((s) => s !== c.scenario.slug)) throw new HttpError(400, 'UNKNOWN_SCENARIO', `This project has a single task: ${c?.scenario.slug ?? 'custom-task'}.`);
+    return [c.scenario];
+  }
+  const defs = slugs.map((s) => getScenario(s));
+  if (defs.some((s) => !s)) throw new HttpError(400, 'UNKNOWN_SCENARIO', 'Unknown scenario.');
+  return defs as ScenarioDef[];
+}
+
 export async function createRun(db: Db, input: CreateRunInput, actor: Actor, verified: Record<string, string> = {}): Promise<{ run: RunRow; reused: boolean }> {
   const limits = sanitizeLimits(input.limits);
   const slugs = [...new Set(input.scenarios)];
   if (slugs.length === 0) throw new HttpError(400, 'NO_SCENARIOS', 'Select at least one scenario.');
   if (slugs.length > limits.maxScenarios) throw new HttpError(400, 'TOO_MANY_SCENARIOS', `At most ${limits.maxScenarios} scenarios per run.`);
-  const scenarios = slugs.map((s) => getScenario(s));
-  if (scenarios.some((s) => !s)) throw new HttpError(400, 'UNKNOWN_SCENARIO', 'Unknown scenario.');
   const keys = [...new Set(input.models)];
   if (keys.length === 0 || keys.length > 7) throw new HttpError(400, 'INVALID_MODELS', 'Select between 1 and 6 models (plus optionally the scripted agent).');
-  const known = new Set<string>([...MODEL_KEYS, SIMULATED_SPEC.key]);
+  const known = new Set<string>([...MODEL_KEYS, 'doc-follower', 'doc-explorer']);
   if (keys.some((k) => !known.has(k))) throw new HttpError(400, 'UNKNOWN_MODEL', 'Unknown model key.');
 
   const availability = listAvailability(process.env, verified);
@@ -118,6 +137,11 @@ export async function createRun(db: Db, input: CreateRunInput, actor: Actor, ver
 
   return db.tx(async (q) => {
     const { version, doc } = await loadParsed(q, input.versionId);
+    const scenarios = await resolveScenarios(q, version.workspace_id, slugs);
+    for (const c of chosen) {
+      const pinned = input.pinModelIds?.[String(c.key)];
+      if (pinned && pinned !== c.modelId) throw new HttpError(409, 'MODEL_ID_CHANGED', `The model ID for  changed from  to  since the recorded results, so new attempts would not be comparable.`);
+    }
     const snapshot = renderSnapshot(doc.passages);
     const docTokens = estimateTokens(snapshot);
     if (chosen.some((c) => c.mode === 'LIVE') && docTokens + 2500 > limits.maxInputTokens) {
@@ -139,8 +163,9 @@ export async function createRun(db: Db, input: CreateRunInput, actor: Actor, ver
       scenarios: slugs,
       models: chosen.map((c) => ({ key: String(c.key), family: String(c.family), modelId: c.modelId, sdk: c.sdk, mode: c.mode, timeoutMs: Math.min(c.timeoutMs, limits.timeoutMs) })),
     };
-    const configHash = hashObject({ limits: { ...limits, concurrency: 0 }, models: config.models.map((m) => ({ key: m.key, modelId: m.modelId, mode: m.mode })).sort((a, b) => a.key.localeCompare(b.key)) });
-    const setHash = scenarioSetHash(slugs);
+    const configHash = hashObject({ experiment: input.experimentId ?? null, variant: input.variant ?? null, attempt: input.attempt ?? 1, limits: { ...limits, concurrency: 0 }, models: config.models.map((m) => ({ key: m.key, modelId: m.modelId, mode: m.mode })).sort((a, b) => a.key.localeCompare(b.key)) });
+    const setHash = scenarioSetHashOf(scenarios);
+    const fixtureId = fixtureHashFor(scenarios);
 
     const dupe = await q.query<{ id: string }>("SELECT id FROM evaluation_runs WHERE version_id=$1 AND scenario_set_hash=$2 AND config_hash=$3 AND status IN ('QUEUED','RUNNING')", [version.id, setHash, configHash]);
     if (dupe[0]) throw new HttpError(409, 'DUPLICATE_RUN', 'An identical evaluation is already queued or running for this documentation version.', { runId: dupe[0].id });
@@ -148,9 +173,9 @@ export async function createRun(db: Db, input: CreateRunInput, actor: Actor, ver
     let run: RunRow;
     try {
       const [r] = await q.query<RunRow>(
-        `INSERT INTO evaluation_runs (workspace_id, version_id, status, label, scenario_set_hash, fixture_hash, config, config_hash, execution_order, idempotency_key, created_by)
-         VALUES ($1,$2,'QUEUED',$3,$4,$5,$6,$7,'[]'::jsonb,$8,$9) RETURNING *`,
-        [version.workspace_id, version.id, label, setHash, fixtureHash(), JSON.stringify(config), configHash, input.idempotencyKey ?? null, actor.name],
+        `INSERT INTO evaluation_runs (workspace_id, version_id, status, label, scenario_set_hash, fixture_hash, config, config_hash, execution_order, idempotency_key, created_by, experiment_id, variant, attempt, origin)
+         VALUES ($1,$2,'QUEUED',$3,$4,$5,$6,$7,'[]'::jsonb,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [version.workspace_id, version.id, label, setHash, fixtureId, JSON.stringify(config), configHash, input.idempotencyKey ?? null, actor.name, input.experimentId ?? null, input.variant ?? null, input.attempt ?? 1, input.origin ?? 'owner'],
       );
       run = r as RunRow;
     } catch (err) {
@@ -163,11 +188,11 @@ export async function createRun(db: Db, input: CreateRunInput, actor: Actor, ver
 
     // Scenario rows (immutable by definition hash).
     const scenarioIds = new Map<string, string>();
-    for (const [i, s] of (scenarios as ScenarioDef[]).entries()) {
+    for (const [i, s] of scenarios.entries()) {
       const hash = scenarioHash(s);
       await q.query(
         `INSERT INTO test_scenarios (workspace_id, slug, definition_hash, title, prompt, definition, fixtures) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (workspace_id, slug, definition_hash) DO NOTHING`,
-        [version.workspace_id, s.slug, hash, s.title, s.prompt, JSON.stringify(s), JSON.stringify({ fixtureHash: fixtureHash() })],
+        [version.workspace_id, s.slug, hash, s.title, s.prompt, JSON.stringify(s), JSON.stringify({ fixtureHash: fixtureId })],
       );
       const [row] = await q.query<{ id: string }>('SELECT id FROM test_scenarios WHERE workspace_id=$1 AND slug=$2 AND definition_hash=$3', [version.workspace_id, s.slug, hash]);
       scenarioIds.set(s.slug, (row as { id: string }).id);
@@ -176,7 +201,7 @@ export async function createRun(db: Db, input: CreateRunInput, actor: Actor, ver
 
     const modelRunIds = new Map<string, string>();
     for (const c of chosen) {
-      const spec = c.mode === 'SIMULATED' ? SIMULATED_SPEC : (getSpec(String(c.key)) as ModelSpec);
+      const spec = c.mode === 'SIMULATED' ? simulatedSpec(String(c.key)) : (getSpec(String(c.key)) as ModelSpec);
       const unavailable = c.status === 'UNAVAILABLE';
       const [mr] = await q.query<{ id: string }>(
         `INSERT INTO model_runs (run_id, model_key, family, provider, model_id, execution_mode, availability, status, unavailable_reason, config)
@@ -236,7 +261,8 @@ export interface ClaimedUnit {
  */
 export async function claimUnit(db: Db, runId: string, modelRunId: string, scenarioSlug: string): Promise<ClaimedUnit> {
   const run = await getRun(db, runId);
-  const scenario = getScenario(scenarioSlug);
+  const [def] = await db.query<{ definition: ScenarioDef }>('SELECT s.definition FROM test_scenarios s JOIN evaluation_run_scenarios rs ON rs.scenario_id = s.id WHERE rs.run_id=$1 AND s.slug=$2', [runId, scenarioSlug]);
+  const scenario = def?.definition;
   if (!scenario || !run.config.scenarios.includes(scenarioSlug)) throw new HttpError(400, 'UNKNOWN_SCENARIO', 'Scenario is not part of this run.');
   if (run.status === 'CANCELLED' || run.cancel_requested) throw new HttpError(409, 'RUN_CANCELLED', 'This run was cancelled.');
   if (['COMPLETED', 'PARTIAL', 'FAILED'].includes(run.status)) throw new HttpError(409, 'RUN_FINISHED', 'This run has already finished.');
@@ -287,8 +313,8 @@ export async function runClaimedUnit(db: Db, unit: ClaimedUnit, onEvent: (e: Uni
   const timer = setTimeout(() => controller.abort(), limits.timeoutMs);
   try {
     const { doc } = await loadParsed(db, run.version_id);
-    const spec: ModelSpec = mr.execution_mode === 'SIMULATED' ? SIMULATED_SPEC : { ...(getSpec(mr.model_key) as ModelSpec), modelId: mr.model_id };
-    const adapter = deps.adapterFor ? deps.adapterFor(spec, mr.execution_mode, doc) : mr.execution_mode === 'SIMULATED' ? new ScriptedAdapter(spec, doc) : createAdapter(spec);
+    const spec: ModelSpec = mr.execution_mode === 'SIMULATED' ? simulatedSpec(mr.model_key) : { ...(getSpec(mr.model_key) as ModelSpec), modelId: mr.model_id };
+    const adapter = deps.adapterFor ? deps.adapterFor(spec, mr.execution_mode, doc) : mr.execution_mode === 'SIMULATED' ? new ScriptedAdapter(spec, doc, scenario) : createAdapter(spec);
     let seq = 0;
     result = await runAgent({
       adapter,
@@ -538,7 +564,8 @@ export async function getRunDetail(db: Db, runId: string): Promise<RunDetail> {
        FROM evaluation_metrics m JOIN model_runs mr ON mr.id=m.model_run_id JOIN test_scenarios s ON s.id=m.scenario_id WHERE m.run_id=$1 ORDER BY s.slug, mr.model_key`,
     [runId],
   );
-  const scenarios = run.config.scenarios.map((slug) => ({ slug, title: SCENARIOS.find((s) => s.slug === slug)?.title ?? slug, exercises: SCENARIOS.find((s) => s.slug === slug)?.exercises ?? [] }));
+  const defs = await loadRunScenarios(db, runId);
+  const scenarios = run.config.scenarios.map((slug) => ({ slug, title: defs.find((s) => s.slug === slug)?.title ?? slug, exercises: defs.find((s) => s.slug === slug)?.exercises ?? [] }));
   return { run, modelRuns, units, scenarios };
 }
 
@@ -560,3 +587,9 @@ export async function getEvents(q: Queryable, runId: string, afterId: number): P
 }
 
 export const SEVERITY_ORDER: Severity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+/** Scenario definitions exactly as stored for a run (static suite or custom contract), in run order. */
+export async function loadRunScenarios(q: Queryable, runId: string): Promise<ScenarioDef[]> {
+  const rows = await q.query<{ definition: ScenarioDef }>('SELECT s.definition FROM test_scenarios s JOIN evaluation_run_scenarios rs ON rs.scenario_id = s.id WHERE rs.run_id=$1 ORDER BY rs.position', [runId]);
+  return rows.map((r) => r.definition);
+}

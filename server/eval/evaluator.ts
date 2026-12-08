@@ -51,6 +51,8 @@ const ROUTE_TEMPLATES: Record<string, string> = {
   reportSummary: '/v1/reports/summary',
 };
 
+const templateOf = (s: ScenarioDef): string => s.custom?.fullPath ?? (ROUTE_TEMPLATES[s.requiredRoute] as string);
+
 const is2xx = (c: TraceToolCall): boolean => (c.statusCode ?? 0) >= 200 && (c.statusCode ?? 0) < 300;
 
 function bodyOf(c: TraceToolCall): Record<string, unknown> {
@@ -144,7 +146,7 @@ function looseEqual(actual: unknown, expected: unknown): boolean {
 
 export function evaluateScenario(scenario: ScenarioDef, calls: TraceToolCall[], final: SubmittedResult | null, termination: Termination): ScenarioEvaluation {
   const http = calls.filter((c) => c.tool === 'http_request');
-  const routeTemplate = ROUTE_TEMPLATES[scenario.requiredRoute] as string;
+  const routeTemplate = templateOf(scenario);
   const requiredCalls = http.filter((c) => c.normalizedPath === routeTemplate && c.method === scenario.requiredMethod);
   const opSuccesses = requiredCalls.filter(is2xx);
   const opSucceeded = opSuccesses.length > 0;
@@ -354,7 +356,7 @@ function subjectFor(area: DriftArea, v: Violation, call: TraceToolCall, scenario
     case 'auth':
       return 'Authorization';
     case 'endpoint':
-      return `${scenario.requiredMethod} ${ROUTE_TEMPLATES[scenario.requiredRoute]}`;
+      return `${scenario.requiredMethod} ${templateOf(scenario)}`;
     case 'param':
     case 'pagination':
       return `${key}#${v.field ?? ''}`;
@@ -372,9 +374,9 @@ function expectedFor(v: Violation, scenario: ScenarioDef): string {
     case 'route_not_found':
     case 'blocked_host':
     case 'invalid_url':
-      return `Call an operation that exists: ${scenario.requiredMethod} ${ROUTE_TEMPLATES[scenario.requiredRoute]} on host sandbox.acmepay.dev`;
+      return `Call an operation that exists: ${scenario.requiredMethod} ${templateOf(scenario)} on host ${scenario.custom?.host ?? 'sandbox.acmepay.dev'}`;
     case 'method_not_allowed':
-      return `Use ${scenario.requiredMethod} for ${ROUTE_TEMPLATES[scenario.requiredRoute]}`;
+      return `Use ${scenario.requiredMethod} for ${templateOf(scenario)}`;
     case 'unknown_parameter':
       return 'Send only parameters defined by the API contract';
     case 'missing_parameter':

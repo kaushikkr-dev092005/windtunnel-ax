@@ -72,17 +72,35 @@ src/                        React + Tailwind UI
 
 Incorrect auth header (`X-API-Key`), ambiguous required field (`currency` "Recommended"), misleading pagination (`page`/`per_page`), and an outdated endpoint (`/v1/clients/{id}`). It also lacks `Retry-After` handling and 422 documentation. The scripted agent scores 3 of 6 before repair and 6 of 6 after accepting the generated patches. These numbers come from persisted runs, not from fixtures.
 
+## Experiments: test one sentence, share it, bring your own API
+
+**Test this sentence** (`/app/p/:id/experiment/new`). Start from the stale customer endpoint already in the AcmePay docs (detected automatically), edit one replacement, pick up to two models and 1 to 5 attempts, and run. The task, sandbox fixtures, model IDs and limits are held fixed: the replacement is stored as a new immutable documentation version and each variant runs through the same engine. The result page shows the changed lines, "2 of 3 attempts" style counts, and a **Show me where they diverged** button that aligns the two traces up to the first differing request (path, query, headers or body), shows both responses, and says whether each agent completed the task. Outcomes that match but cost a different number of requests are reported ("1.0 fewer request/attempt"), and an edit that changes nothing is reported as **No difference**, with how many attempt pairs had identical traces.
+
+**Shareable, replayable link.** After an experiment finishes, **Create public link** publishes `/x/<token>`, backed by Netlify Database. The page is read-only, opens on the changed sentence and the two traces, and needs no admin token (`/api/public/*` is the only unauthenticated surface besides health and the sandbox). Recorded results are labelled with model ID, timestamp and attempt count, and they are never overwritten. **Run again** is separately budgeted: each experiment has a replay budget set by its author (0 to 10), a site-wide daily cap (`WT_PUBLIC_REPLAYS_PER_DAY`, default 20), pinned model IDs (a changed model ID refuses the replay instead of silently mixing results), and visitors can only execute units of replay runs. Replays add attempts (3 → 4 of 4) instead of replacing the recorded ones. Unpublishing revokes the link.
+
+**Bring your own API contract** (`/app/contract`). Provide an OpenAPI file and a documentation snippet, select one GET operation, give an example response and define the task and answer fields (paths into the example response). Agents run against a local sandbox that validates path, query parameters (unknown, required, enum, type, range), required headers and authentication (API key in header or query, or bearer) against your operation, and answers are checked against values from your example. The OpenAPI file is the ground truth and is never shown to agents. Findings and drift are computed against **your** contract: documentation with no contract attached now yields no findings and cannot be run (previously it was compared against the AcmePay contract, producing unrelated findings). A second demo API, "Skyline Weather", is included (`Load the weather example`).
+
+**Documentation PR check** (`/app/p/:id/pr-check`, `scripts/pr-check.mjs`, `examples/github-docs-check.yml`). Paste a unified diff; it is applied to a documentation version (rejected if it does not apply cleanly), and the same tasks run on both texts. The report lists changed lines, each task's verdict (regressed, improved, no difference), whether the task touched a changed line (via the passages its requests cited), and links to the traces. `Load example PR` applies a bundled diff that fixes the stale customer endpoint (recovery) and renames `/v1/payments` to `/v1/payment` (regression). The CLI exits 1 on regressions, so it can gate a CI job. There is no GitHub App or webhook; CI calls the API with an admin token.
+
+Two scripted agents (always labelled SIMULATED, never AI models) make all of this usable without credentials: the *doc-follower* follows the docs literally, and the *doc-explorer* additionally retries a stale `/clients` path with `/customers`. The latter exists to show one agent following a stale example while another recovers.
+
+### Experiment limits
+- A "sentence" is a span of at most 40 lines; the replacement is one editable text.
+- Bring-your-own-contract supports one GET operation per project and one task. Request bodies, pagination for custom contracts, and rate limits are not modelled.
+- Live runs (Claude, GPT, Gemini, DeepSeek, Kimi, Qwen) were not executed in the build environment, so live public replays are verified through the same code paths with simulated agents. Provider failures during a replay are recorded as infrastructure failures, never as agent failures.
 ## Testing
 
 - `tests/unit.test.ts`: parsers, SSRF, sandbox, evaluator taxonomy, drift, patches, retry and error normalisation.
 - `tests/integration.test.ts`: migrations, immutability triggers, transactions, orchestration under provider auth/rate-limit/timeout failures, partial completion, duplicate requests, cancellation (before and mid-flight), lost units, API boundary, failed database connection.
 - `tests/e2e.api.test.ts`: full API workflow on real Postgres.
 - `tests/browser/workflow.spec.ts`: the ten-step workflow through the real UI.
+- `tests/experiments.test.ts`, `tests/contracts.test.ts`: sentence experiments, public link and replay budget, divergence alignment, weather contract, PR checks.
+- `tests/browser/features.spec.ts`: sentence experiment, divergence view, public link in a fresh browser context, replay, weather contract and PR check through the real UI.
 - `tests/live`: opt-in billable provider checks.
 
 ## Limits and what remains
 
-- **Evaluation targets the built-in AcmePay contract.** Any documentation can be ingested, parsed and drift-checked against the reference contract, but real execution needs a reference sandbox for that API. Generating a sandbox from an arbitrary OpenAPI spec, and permitting user-configured external test environments (with authorization safeguards), are not implemented.
+- **Contracts.** Execution targets either the built-in AcmePay contract or one user-supplied GET operation (see above). Generating a full sandbox from an arbitrary OpenAPI spec (POST bodies, pagination, rate limits), and permitting user-configured external test environments (with authorization safeguards), are not implemented.
 - **Live provider runs were not executed here.** No Gateway credentials were available in the build environment, so the Claude, GPT, Gemini and OpenRouter adapters are verified by type checking, error-path tests and the opt-in live test, not by real inference. Run **Settings → Verify live** after deploying. Adapter details that vary by model (for example `temperature` support, reasoning-model token parameters) are set per `WT_TEMPERATURE` and adapter code, and may need tuning per model ID.
 - **Model-assisted patch rewriting and the optional LLM "ambiguity explainer" are not implemented.** Patches are deterministic. The deterministic evaluator remains the only source of truth either way.
 - Netlify function time limits for the Request/Response function style were not verified in documentation; the per-unit timeout is configurable (default 45 s). Rate limiting and the sandbox session cache are per function instance.

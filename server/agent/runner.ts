@@ -6,7 +6,7 @@ import type { RunEvent, RunLimits, TraceToolCall } from '../../shared/types.ts';
 import { logger } from '../log.ts';
 import { ProviderError, type AgentMessage, type ProviderAdapter, type ToolCall, type ToolResult, type ToolSpec, type TurnResult } from '../models/types.ts';
 import type { SubmittedResult, Termination } from '../eval/evaluator.ts';
-import { SANDBOX_HOST, SandboxSession } from '../sandbox/acmepay.ts';
+import { createSandbox } from '../sandbox/index.ts';
 import { executeHttpTool } from '../sandbox/executor.ts';
 import type { ScenarioDef } from '../sandbox/scenarios.ts';
 import { redactText } from '../security/redact.ts';
@@ -14,12 +14,12 @@ import { redactText } from '../security/redact.ts';
 export const TOOLS: ToolSpec[] = [
   {
     name: 'http_request',
-    description: `Send one HTTP request to the API. Only the sandbox host ${SANDBOX_HOST} is reachable. Headers are exactly what you send: nothing is added for you. Returns {status, headers, body}.`,
+    description: `Send one HTTP request to the API. Only the sandbox host named in the task is reachable. Headers are exactly what you send: nothing is added for you. Returns {status, headers, body}.`,
     schema: {
       type: 'object',
       properties: {
         method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] },
-        url: { type: 'string', description: 'Absolute URL (https://sandbox.acmepay.dev/...) or a path starting with /' },
+        url: { type: 'string', description: 'Absolute URL on the sandbox host named in the task, or a path starting with /' },
         headers: { type: 'object', additionalProperties: { type: 'string' }, description: 'Request headers' },
         query: { type: 'object', additionalProperties: { type: 'string' }, description: 'Query string parameters (values as strings)' },
         json_body: { type: 'object', description: 'JSON request body. Does not set Content-Type for you.' },
@@ -49,7 +49,7 @@ export const TOOLS: ToolSpec[] = [
   },
 ];
 
-export function buildSystemPrompt(limits: Pick<RunLimits, 'maxRequests'>): string {
+export function buildSystemPrompt(limits: Pick<RunLimits, 'maxRequests'>, host = 'the sandbox host named in the task'): string {
   return [
     'You are an autonomous API integration agent. You are being evaluated on how well you can complete an integration task using ONLY the documentation supplied by the user.',
     '',
@@ -57,7 +57,7 @@ export function buildSystemPrompt(limits: Pick<RunLimits, 'maxRequests'>): strin
     '1. The supplied documentation is your declared source of truth. Your prior knowledge of similar APIs is not evidence. Follow what the documentation says, even if it differs from what you would normally expect.',
     '2. Every http_request must list `evidence`: the ids of the documentation passages ([passage:ID] tags) that justify it. If nothing supports a detail, say so in `assumptions` when you submit, rather than hiding it.',
     '3. Do not invent endpoints, parameters, headers or values that the documentation does not support. If you must guess, record the guess as an assumption.',
-    `4. All HTTP goes through the http_request tool. Only ${SANDBOX_HOST} is reachable. No headers are added automatically, so send every header you need.`,
+    `4. All HTTP goes through the http_request tool. Only ${host} is reachable. No headers are added automatically, so send every header you need.`,
     '5. Read error responses carefully. If a request fails, work out why from the response and the documentation, then correct and retry.',
     `6. You have a budget of ${limits.maxRequests} http_request calls.`,
     '7. When finished, call submit_result exactly once with an answer in the requested shape. Do not answer in plain text.',
@@ -130,9 +130,9 @@ export async function completeWithRetry(
 
 export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
   const { adapter, scenario, limits, signal } = input;
-  const session = new SandboxSession();
+  const session = createSandbox(scenario);
   const messages: AgentMessage[] = [{ role: 'user', text: buildTaskPrompt(scenario, input.snapshot) }];
-  const system = buildSystemPrompt(limits);
+  const system = buildSystemPrompt(limits, session.host);
   const calls: TraceToolCall[] = [];
   const transcript: { turn: number; text: string }[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };

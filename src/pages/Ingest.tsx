@@ -10,6 +10,7 @@ interface Result {
   versionId: string;
   summary: IngestSummary;
   drift: number;
+  contractKind: 'acmepay' | 'custom' | 'none';
 }
 
 const ACCEPT = '.md,.markdown,.mdx,.txt,.json,.yaml,.yml';
@@ -127,7 +128,7 @@ export function Ingest() {
             <div className="space-y-3 text-sm text-paper-dim">
               <p>After ingestion you will see what was extracted, with evidence, and what is missing or ambiguous.</p>
               <p className="border-l-2 border-amber pl-3 text-xs text-amber">
-                Evaluation currently runs against the built-in AcmePay Sandbox API contract. Documentation for other APIs can be ingested and analysed, but real execution needs a reference sandbox for that API (see README, "Limits").
+                Documentation that mentions the AcmePay demo API is checked against the built-in AcmePay contract. For any other API, attach your own OpenAPI operation with Bring your API: findings are only ever computed against a contract you provide.
               </p>
             </div>
           ) : (
@@ -138,7 +139,7 @@ export function Ingest() {
                 <Stat label="Auth notes" value={result.summary.authInstructions} />
                 <Stat label="Code examples" value={result.summary.codeExamples} />
                 <Stat label="Error codes" value={result.summary.errorCodes} />
-                <Stat label="Contract drift" value={result.drift} sub="vs reference contract" tone={result.drift ? 'amber' : 'pass'} />
+                <Stat label="Contract drift" value={result.contractKind === 'none' ? 'n/a' : result.drift} sub={result.contractKind === 'none' ? 'no reference contract' : 'vs reference contract'} tone={result.contractKind === 'none' ? undefined : result.drift ? 'amber' : 'pass'} />
               </div>
               <div className="flex flex-wrap gap-2">
                 <Tag tone={result.summary.hasPaginationDocs ? 'pass' : 'amber'}>pagination {result.summary.hasPaginationDocs ? 'documented' : 'missing'}</Tag>
@@ -164,8 +165,14 @@ export function Ingest() {
                   </ul>
                 </div>
               )}
+              {result.contractKind === 'none' && (
+                <div role="status" className="border border-amber/40 bg-amber/5 p-3 text-sm text-amber">
+                  No reference API contract is attached to this documentation, so no findings were computed and agents have nothing to execute against. Documentation is only judged against a contract you provide.
+                  <div className="mt-2"><LinkButton small variant="amber" to="/app/contract">Bring your API contract</LinkButton></div>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Button variant="primary" onClick={() => nav(`/app/p/${result.workspaceId}/launch?version=${result.versionId}`)}>Configure evaluation</Button>
+                {result.contractKind !== 'none' && <Button variant="primary" onClick={() => nav(`/app/p/${result.workspaceId}/launch?version=${result.versionId}`)}>Configure evaluation</Button>}
                 <LinkButton to={`/app/p/${result.workspaceId}`}>Open project</LinkButton>
               </div>
               <p className="text-xs text-mute">

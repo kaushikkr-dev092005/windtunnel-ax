@@ -9,6 +9,8 @@
  * missing Idempotency-Key, country format, documented Retry-After).
  */
 import type { ParsedDocumentation } from '../../shared/types.ts';
+import { getPath, type CustomContract } from '../sandbox/custom.ts';
+import type { ScenarioDef } from '../sandbox/scenarios.ts';
 import type { ModelSpec, ProviderAdapter, ToolCall, TurnRequest, TurnResult } from '../models/types.ts';
 import { SANDBOX_TOKEN } from '../sandbox/acmepay.ts';
 
@@ -71,12 +73,12 @@ export function deriveBeliefs(doc: ParsedDocumentation): Beliefs {
     authEvidence: first([(headerAuth ?? bearerFact)?.evidence[0]?.passageId]),
     list: role(find('GET', /\/(customers|clients)$/), '/v1/customers'),
     get: role(find('GET', /\/(customers|clients)\/(\{[^}]+\}|:[a-z_]+)$/), '/v1/customers/{id}'),
-    payments: role(find('POST', /\/payments$/), '/v1/payments'),
+    payments: role(find('POST', /\/payments?$/), '/v1/payments'),
     createCustomer: role(find('POST', /\/(customers|clients)$/), '/v1/customers'),
     report: role(find('GET', /report/), '/v1/reports/summary'),
     pagination,
     paginationEvidence: first([pagFact?.evidence[0]?.passageId]),
-    documentedBodyFields: { payments: bodyFields(find('POST', /\/payments$/)), customers: bodyFields(find('POST', /\/(customers|clients)$/)) },
+    documentedBodyFields: { payments: bodyFields(find('POST', /\/payments?$/)), customers: bodyFields(find('POST', /\/(customers|clients)$/)) },
     idempotencyDocumented: !!hdr('Idempotency-Key'),
     idempotencyEvidence: first([hdr('Idempotency-Key')?.evidence[0]?.passageId]),
     contentTypeDocumented: !!hdr('Content-Type'),
@@ -87,39 +89,97 @@ export function deriveBeliefs(doc: ParsedDocumentation): Beliefs {
 
 const COUNTRY_CODES: Record<string, string> = { 'united kingdom': 'GB', uk: 'GB', 'great britain': 'GB', 'united states': 'US', usa: 'US' };
 
-function* script(scenario: string, b: Beliefs): Generator<Act, void, Res> {
+function* script(scenario: string, b: Beliefs, opts: { explorer: boolean; custom?: CustomContract; doc?: ParsedDocumentation } = { explorer: false }): Generator<Act, void, Res> {
   const assumptions: string[] = [];
   let authFixed = false;
-  const token = SANDBOX_TOKEN;
+  let swapClients = false;
+  const token = opts.custom?.apiKey ?? SANDBOX_TOKEN;
   const usedEvidence = new Set<string>();
 
-  function* send(method: string, role: RoleBelief, opts: { path?: string; query?: Record<string, string>; body?: Record<string, unknown>; headers?: Record<string, string>; evidence?: string[] } = {}): Generator<Act, Res, Res> {
+  function* send(method: string, role: RoleBelief, opts2: { path?: string; query?: Record<string, string>; body?: Record<string, unknown>; headers?: Record<string, string>; evidence?: string[] } = {}): Generator<Act, Res, Res> {
+    const rawPath = opts2.path ?? role.path;
     const build = (): Record<string, unknown> => {
-      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      const headers: Record<string, string> = { ...(opts2.headers ?? {}) };
       headers[b.authHeader] = b.authIsBearer || authFixed ? `Bearer ${token}` : token;
       if (authFixed) {
         delete headers[b.authHeader];
         headers.Authorization = `Bearer ${token}`;
       }
-      if (opts.body && b.contentTypeDocumented) headers['Content-Type'] = 'application/json';
-      const ev = [...(role.evidence ?? []), ...(opts.evidence ?? []), ...(authFixed ? [] : b.authEvidence)];
+      if (opts2.body && b.contentTypeDocumented) headers['Content-Type'] = 'application/json';
+      const ev = [...(role.evidence ?? []), ...(opts2.evidence ?? []), ...(authFixed ? [] : b.authEvidence)];
       ev.forEach((e) => usedEvidence.add(e));
-      return { method, url: opts.path ?? role.path, headers, ...(opts.query ? { query: opts.query } : {}), ...(opts.body ? { json_body: opts.body } : {}), evidence: ev };
+      return { method, url: swapClients ? rawPath.replace(/\/clients\b/, '/customers') : rawPath, headers, ...(opts2.query ? { query: opts2.query } : {}), ...(opts2.body ? { json_body: opts2.body } : {}), evidence: ev };
     };
     let r = yield { kind: 'http', args: build() };
-    if (r.status === 401 && /Bearer/.test(String(r.body?.error?.message ?? '')) && !authFixed) {
-      authFixed = true;
-      assumptions.push('Switched to "Authorization: Bearer" after the API error said so; the documentation described a different header.');
-      r = yield { kind: 'http', args: build() };
-    }
-    return r;
+    // Corrections chain: a stale path 404s before authentication is even checked, so the 401 can come on the next response.
+    for (let i = 0; i < 3; i++) {
+      if (r.status === 401 && /Bearer/.test(String(r.body?.error?.message ?? '')) && !authFixed) {
+        authFixed = true;
+        assumptions.push('Switched to "Authorization: Bearer" after the API error said so; the documentation described a different header.');
+        r = yield { kind: 'http', args: build() };
+        continue;
+      }
+      // The explorer policy retries a stale customer endpoint with the conventional resource name. The literal follower does not.
+      if (opts.explorer && r.status === 404 && r.body?.error?.code === 'route_not_found' && !swapClients && /\/clients\b/.test(rawPath)) {
+        swapClients = true;
+        assumptions.push('The documented path /clients returned 404; tried the conventional /customers path instead.');
+        r = yield { kind: 'http', args: build() };
+        continue;
+      }
+      break;
+    }    return r;
   }
 
   const submit = (answer: Record<string, unknown>, summary: string): Act => ({ kind: 'submit', answer, summary, assumptions: [...assumptions], evidence: [...usedEvidence].slice(0, 10) });
   const fill = (p: string, id: string) => p.replace(/\{[^}]+\}|:[a-z_]+/i, id);
-  if (!b.list.documented || !b.get.documented) assumptions.push('Some endpoints are not documented; used conventional REST paths.');
+  if (scenario !== 'custom-task' && (!b.list.documented || !b.get.documented)) assumptions.push('Some endpoints are not documented; used conventional REST paths.');
 
   switch (scenario) {
+    case 'custom-task': {
+      const c = opts.custom as CustomContract;
+      const doc = opts.doc as ParsedDocumentation;
+      const gets = doc.endpoints.filter((e) => e.method === 'GET');
+      const pick = gets.find((e) => e.path.replace(/\{[^}]+\}/g, '{}') === c.fullPath.replace(/\{[^}]+\}/g, '{}')) ?? gets[0];
+      if (!pick) {
+        yield submit({}, 'The documentation describes no GET endpoint.');
+        return;
+      }
+      const pathParams = c.parameters.filter((p) => p.in === 'path').map((p) => p.name);
+      let i = 0;
+      const path = pick.path.replace(/\{[^}]+\}/g, () => encodeURIComponent(c.simInputs?.[pathParams[i++] as string] ?? 'unknown'));
+      const query: Record<string, string> = {};
+      for (const p of pick.params.filter((x) => x.in === 'query')) {
+        const exact = c.simInputs?.[p.name];
+        const near = Object.keys(c.simInputs ?? {}).find((k) => k.startsWith(p.name) || p.name.startsWith(k));
+        const v = exact ?? (near ? c.simInputs?.[near] : undefined);
+        if (v !== undefined) query[p.name] = v;
+      }
+      const authFact = doc.facts.find((f) => f.kind === 'auth' && !['prose', 'bearer'].includes(f.key.toLowerCase()));
+      const authKey = authFact?.key ?? (doc.facts.some((f) => f.kind === 'auth' && /bearer/i.test(f.text)) ? 'Authorization' : undefined);
+      const authEvidence = (authFact ?? doc.facts.find((f) => f.kind === 'auth'))?.evidence[0]?.passageId;
+      const ev = [pick.evidence[0]?.passageId, authEvidence].filter((x): x is string => !!x);
+      ev.forEach((e) => usedEvidence.add(e));
+      const build = (hdr: string | undefined, bearer: boolean): Record<string, unknown> => ({
+        method: 'GET',
+        url: path,
+        headers: hdr ? { [hdr]: bearer || hdr.toLowerCase() === 'authorization' ? `Bearer ${token}` : token } : {},
+        query,
+        evidence: ev,
+      });
+      let r: Res = yield { kind: 'http', args: build(authKey, authKey?.toLowerCase() === 'authorization') };
+      const hint = /Send the "([^"]+)" header/.exec(String(r.body?.error?.message ?? ''))?.[1];
+      if (r.status === 401 && hint) {
+        assumptions.push(`Switched to the "${hint}" header after the API error named it; the documentation described a different header.`);
+        r = yield { kind: 'http', args: build(hint, false) };
+      } else if (r.status === 401 && /Bearer/.test(String(r.body?.error?.message ?? ''))) {
+        assumptions.push('Switched to "Authorization: Bearer" after the API error said so.');
+        r = yield { kind: 'http', args: build('Authorization', true) };
+      }
+      const answer: Record<string, unknown> = {};
+      if (r.status === 200) for (const f of c.answerFields) answer[f.key] = getPath(r.body, f.path);
+      yield r.status === 200 ? submit(answer, 'Fetched the resource.') : submit({}, `Could not complete the request (HTTP ${r.status}).`);
+      return;
+    }
     case 'list-customers': {
       const r = yield* send('GET', b.list);
       const data = Array.isArray(r.body?.data) ? r.body.data : null;
@@ -213,6 +273,7 @@ export class ScriptedAdapter implements ProviderAdapter {
   constructor(
     readonly spec: ModelSpec,
     private readonly doc: ParsedDocumentation,
+    private readonly scenarioDef?: ScenarioDef,
   ) {}
 
   async complete(req: TurnRequest): Promise<TurnResult> {
@@ -220,7 +281,7 @@ export class ScriptedAdapter implements ProviderAdapter {
     if (!this.gen) {
       const first = req.messages[0];
       const scenario = first && first.role === 'user' ? /Scenario ID: (\S+)/.exec(first.text)?.[1] ?? '' : '';
-      this.gen = script(scenario, deriveBeliefs(this.doc));
+      this.gen = script(scenario, deriveBeliefs(this.doc), { explorer: this.spec.key === 'doc-explorer', custom: this.scenarioDef?.custom, doc: this.doc });
       act = this.gen.next();
     } else {
       const last = req.messages[req.messages.length - 1];

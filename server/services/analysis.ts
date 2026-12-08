@@ -1,10 +1,9 @@
 /** Read models over persisted results: heatmap, findings, traces, run comparison. Nothing here is synthesized. */
 import type { EvidenceRef, FailureCategory, FindingDTO, HeatmapCell, Outcome, Severity } from '../../shared/types.ts';
 import type { Queryable } from '../db/client.ts';
-import { SCENARIOS } from '../sandbox/scenarios.ts';
 import { HttpError } from '../util.ts';
 import { getPassages, getVersion } from './docs.ts';
-import { getRun, type RunAggregates, type RunRow } from './runs.ts';
+import { getRun, loadRunScenarios, type RunAggregates, type RunRow } from './runs.ts';
 
 export interface FindingFilters {
   runId?: string;
@@ -128,6 +127,7 @@ const worst = (os: Outcome[]): Outcome => (os.includes('FAIL') ? 'FAIL' : os.inc
 
 export async function buildHeatmap(q: Queryable, runId: string, rowsKind: HeatmapRows, f: FindingFilters = {}): Promise<HeatmapResult> {
   const run = await getRun(q, runId);
+  const defs = await loadRunScenarios(q, runId);
   const mrs = await q.query<{ id: string; model_key: string; model_id: string; execution_mode: 'LIVE' | 'SIMULATED'; status: string; unavailable_reason: string | null; provider: string }>('SELECT * FROM model_runs WHERE run_id=$1 ORDER BY model_key', [runId]);
   const metrics = await q.query<{ id: string; model_run_id: string; slug: string; status: string; outcome: Outcome }>(
     'SELECT m.id, m.model_run_id, s.slug, m.status, m.outcome FROM evaluation_metrics m JOIN test_scenarios s ON s.id=m.scenario_id WHERE m.run_id=$1',
@@ -138,7 +138,7 @@ export async function buildHeatmap(q: Queryable, runId: string, rowsKind: Heatma
     'SELECT t.model_run_id, s.slug, t.evidence_passage_ids, t.metric_id FROM tool_calls t JOIN evaluation_metrics m ON m.id=t.metric_id JOIN test_scenarios s ON s.id=m.scenario_id WHERE m.run_id=$1',
     [runId],
   );
-  const order = ['claude', 'gpt', 'gemini', 'deepseek', 'kimi', 'qwen', 'doc-follower'];
+  const order = ['claude', 'gpt', 'gemini', 'deepseek', 'kimi', 'qwen', 'doc-follower', 'doc-explorer'];
   const cols = mrs
     .filter((m) => !f.model || m.model_key === f.model)
     .sort((a, b) => order.indexOf(a.model_key) - order.indexOf(b.model_key))
@@ -178,13 +178,13 @@ export async function buildHeatmap(q: Queryable, runId: string, rowsKind: Heatma
   };
 
   if (rowsKind === 'scenario') {
-    rows = slugs.map((s) => ({ id: s, label: SCENARIOS.find((x) => x.slug === s)?.title ?? s, detail: s }));
+    rows = slugs.map((s) => ({ id: s, label: defs.find((x) => x.slug === s)?.title ?? s, detail: s }));
     for (const r of rows) for (const c of cols) mk(r.id, c.key, metricsFor(c.key, [r.id]), findings.filter((x) => x.modelKey === c.key && x.scenarioSlug === r.id));
   } else if (rowsKind === 'endpoint') {
-    const ops = [...new Set(slugs.flatMap((s) => SCENARIOS.find((x) => x.slug === s)?.exercises ?? []))];
+    const ops = [...new Set(slugs.flatMap((s) => defs.find((x) => x.slug === s)?.exercises ?? []))];
     rows = ops.map((o) => ({ id: o, label: o }));
     for (const r of rows) {
-      const using = slugs.filter((s) => SCENARIOS.find((x) => x.slug === s)?.exercises.includes(r.id));
+      const using = slugs.filter((s) => defs.find((x) => x.slug === s)?.exercises.includes(r.id));
       for (const c of cols) mk(r.id, c.key, metricsFor(c.key, using), findings.filter((x) => x.modelKey === c.key && using.includes(x.scenarioSlug) && (x.endpoint === r.id || x.endpoint === null)));
     }
   } else {

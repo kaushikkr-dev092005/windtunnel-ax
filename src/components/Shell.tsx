@@ -10,6 +10,7 @@ interface Health {
 const NAV = [
   { to: '/app', label: 'Projects', end: true },
   { to: '/app/ingest', label: 'Ingest docs' },
+  { to: '/app/contract', label: 'Bring your API' },
   { to: '/app/compare', label: 'Compare runs' },
   { to: '/app/settings', label: 'Settings' },
 ];

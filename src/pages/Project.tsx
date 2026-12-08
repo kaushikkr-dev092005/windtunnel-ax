@@ -6,8 +6,25 @@ import { ago, pct, when } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import type { RunAggregates, RunLabel, VersionSummary } from '../lib/types';
 
+interface ExperimentItem {
+  id: string;
+  kind: 'sentence' | 'pr';
+  title: string;
+  label: RunLabel;
+  attempts: number;
+  created_at: string;
+  published_at: string | null;
+  share_token: string | null;
+  base_number: number;
+  head_number: number;
+  active_runs: number;
+}
+
 interface ProjectData {
   workspace: { id: string; name: string; is_demo: boolean };
+  contractKind: 'acmepay' | 'custom' | 'none';
+  contract: { name: string; operation: string } | null;
+  experiments: ExperimentItem[];
   versions: VersionSummary[];
   runs: { id: string; version_id: string; version_number: number; status: string; label: RunLabel; aggregates: RunAggregates | null; created_at: string; models: { key: string }[] }[];
 }
@@ -21,15 +38,17 @@ export function Project() {
 
   if (p.loading) return <Spinner />;
   if (p.error && !p.data) return <ErrorBox error={p.error} onRetry={p.reload} />;
-  const { workspace, versions, runs } = p.data as ProjectData;
+  const { workspace, versions, runs, contractKind, contract, experiments } = p.data as ProjectData;
   const latest = versions[0];
 
   const toggle = (id: string) => setPick((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id].slice(-2)));
 
   return (
     <>
-      <PageHeader eyebrow={<>Project {workspace.is_demo && <ModeBadge label="DEMO" />}</>} title={workspace.name}>
+      <PageHeader eyebrow={<>Project {workspace.is_demo && <ModeBadge label="DEMO" />} {contract && <Tag title="Findings are computed against this OpenAPI operation">contract: {contract.operation}</Tag>} {contractKind === 'none' && <Tag tone="amber" title="Nothing to execute against">no reference contract</Tag>}</>} title={workspace.name}>
         {latest && <LinkButton to={`/app/versions/${latest.id}/repair`}>Repair studio</LinkButton>}
+        {contractKind !== 'none' && latest && <LinkButton to={`/app/p/${workspace.id}/experiment/new?version=${latest.id}`}>Test a sentence</LinkButton>}
+        {contractKind !== 'none' && latest && <LinkButton to={`/app/p/${workspace.id}/pr-check?version=${latest.id}`}>PR check</LinkButton>}
         <LinkButton to={`/app/p/${workspace.id}/launch${latest ? `?version=${latest.id}` : ''}`} variant="primary">Launch evaluation</LinkButton>
       </PageHeader>
 
@@ -96,6 +115,27 @@ export function Project() {
         </Panel>
       </div>
 
+      <div className="mt-6">
+        <Panel title={`Experiments (${experiments.length})`} pad={false}>
+          {experiments.length === 0 ? (
+            <div className="p-4"><Empty title="No experiments yet">Change one sentence of the documentation, or check a documentation pull request, and see whether agents complete the same task.</Empty></div>
+          ) : (
+            <ul>
+              {experiments.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-4 py-3 text-sm">
+                  <Tag tone="cyan">{x.kind === 'sentence' ? 'sentence' : 'PR'}</Tag>
+                  <Link to={`/app/experiments/${x.id}`} className="min-w-0 flex-1 truncate text-paper hover:text-cyan">{x.title}</Link>
+                  <Tag>v{x.base_number} → v{x.head_number}</Tag>
+                  <ModeBadge label={x.label} />
+                  {x.active_runs > 0 && <Tag tone="amber">running</Tag>}
+                  {x.published_at && <Tag tone="infra">shared</Tag>}
+                  <span className="font-mono text-[11px] text-mute">{ago(x.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
       <div className="mt-6">
         <Panel title="Audit trail (document edits and evaluation launches)">
           {audit.data?.entries.length ? (

@@ -1,0 +1,94 @@
+/**
+ * Browser tests for: Test this sentence + divergence view, the public replayable link, bring-your-own contract, and PR checks.
+ * Uses SIMULATED scripted agents, so it needs no credentials and costs nothing.
+ */
+import { expect, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+mkdirSync('.screens', { recursive: true });
+
+test('test this sentence → where they diverged → public link → run again, in a fresh browser', async ({ page, browser }) => {
+  await page.goto('/');
+  await expect(page.getByText('Change one sentence in the docs and see whether two coding agents can complete the same task.')).toBeVisible();
+  await page.getByRole('button', { name: 'Change one sentence' }).click();
+
+  // The builder starts from the stale customer endpoint, with one editable replacement.
+  await expect(page.getByRole('heading', { name: 'Test this sentence' })).toBeVisible();
+  await expect(page.getByLabel('Original text')).toContainText('/v1/clients/{id}');
+  const replacement = page.getByLabel('One replacement (editable)');
+  await expect(replacement).toHaveValue(/\/v1\/customers\/\{id\}/);
+  await replacement.fill((await replacement.inputValue()).replace('Retrieves a single customer by id.', 'Retrieves a single customer by id (edited).'));
+  await page.screenshot({ path: '.screens/10-test-sentence.png', fullPage: true });
+  await page.getByRole('button', { name: 'Run the experiment' }).click();
+
+  // Results with attempt counts, and the divergence view opened on the first difference.
+  await expect(page.getByText('The replacement helped.')).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText('0 of 3 attempts').first()).toBeVisible();
+  await expect(page.getByText('3 of 3 attempts').first()).toBeVisible();
+  const panel = page.getByRole('region', { name: 'Where the agents diverged' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText('first differing request').first()).toBeVisible();
+  await expect(panel.getByText('/v1/clients/cus_007').first()).toBeVisible();
+  await expect(panel.getByText('The agent did not complete the task.')).toBeVisible();
+  await expect(panel.getByText('The agent completed the task.')).toBeVisible();
+  await page.screenshot({ path: '.screens/11-divergence.png', fullPage: true });
+
+  // The explorer row shows an outcome that a final score alone would hide: same result, fewer requests.
+  await page.getByRole('row', { name: /Doc-explorer/ }).getByRole('button', { name: 'Show me where they diverged' }).click();
+  await expect(panel.getByText(/Both completed, but the original needed 1 more API request/)).toBeVisible();
+
+  // Public link
+  await page.getByRole('button', { name: 'Create public link' }).click();
+  const link = await page.getByLabel('Public link').inputValue();
+  expect(link).toMatch(/\/x\/[A-Za-z0-9_-]{16,}$/);
+
+  // A fresh browser: no storage, no admin token.
+  const ctx = await browser.newContext({ baseURL: new URL(link).origin });
+  const visitor = await ctx.newPage();
+  await visitor.goto(link);
+  await expect(visitor.getByText('read-only public link')).toBeVisible();
+  await expect(visitor.getByText('The replacement helped.')).toBeVisible();
+  await expect(visitor.getByRole('region', { name: 'Where the agents diverged' })).toBeVisible();
+  await expect(visitor.getByText('Recorded results')).toBeVisible();
+  await expect(visitor.getByText('Replays left')).toBeVisible();
+  await expect(visitor.getByText('3', { exact: true }).first()).toBeVisible();
+  await visitor.screenshot({ path: '.screens/12-public.png', fullPage: true });
+  await visitor.getByRole('button', { name: 'Run again' }).click();
+  await expect(visitor.getByText('4 of 4 attempts').first()).toBeVisible({ timeout: 60_000 });
+  await expect(visitor.getByText('0 of 4 attempts').first()).toBeVisible();
+  await ctx.close();
+});
+
+test('bring your own contract: weather API findings come from the weather contract, then run against the local sandbox', async ({ page }) => {
+  await page.goto('/app/contract');
+  await page.getByRole('button', { name: 'Load the weather example' }).click();
+  await page.getByRole('button', { name: 'Find GET operations' }).click();
+  await expect(page.getByRole('radio', { name: /GET \/forecast\/\{city\}/ })).toBeChecked();
+  await page.screenshot({ path: '.screens/13-contract.png', fullPage: true });
+  await page.getByRole('button', { name: 'Create project with this contract' }).click();
+  const created = page.getByRole('status').filter({ hasText: 'Project created' });
+  await expect(created).toContainText('3 documentation findings');
+  await expect(created).toContainText('GET /v1/forecast/{city}');
+  await expect(created).toContainText('X-Skyline-Key');
+  await expect(created).not.toContainText(/acmepay|customers|payments/i);
+  await created.getByRole('button', { name: 'Run an evaluation' }).click();
+  await expect(page.getByText('Get the 3-day forecast for Lisbon').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Create run' }).click();
+  await expect(page.getByRole('link', { name: 'Open results' }).first()).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('link', { name: 'Open results' }).first().click();
+  await expect(page.getByRole('button', { name: /doc-follower custom-task: Fail/ })).toBeVisible();
+});
+
+test('documentation PR check reports a recovery and a regression with the changed lines', async ({ page, request }) => {
+  const seed = await (await request.post('/api/demo/seed')).json();
+  await page.goto(`/app/p/${seed.workspaceId}/pr-check`);
+  await page.getByRole('button', { name: 'Load example PR' }).click();
+  await expect(page.getByText('docs: tidy customer and payment endpoint references')).toBeVisible();
+  await page.getByRole('button', { name: 'Check this PR' }).click();
+  await expect(page.getByText('Some tasks improved and some regressed.')).toBeVisible({ timeout: 90_000 });
+  const table = page.getByRole('table').last();
+  await expect(table).toContainText('Regressed');
+  await expect(table).toContainText('Improved');
+  await expect(page.getByText(/acmepay-docs\.md:\d+/).first()).toBeVisible();
+  await page.screenshot({ path: '.screens/14-pr-check.png', fullPage: true });
+});

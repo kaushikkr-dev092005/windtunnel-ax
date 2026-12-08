@@ -117,6 +117,17 @@ export const SIMULATED_SPEC: ModelSpec = {
   retry: { maxRetries: 0, baseDelayMs: 0 },
 };
 
+export const SIMULATED_EXPLORER_SPEC: ModelSpec = {
+  ...SIMULATED_SPEC,
+  key: 'doc-explorer',
+  displayName: 'Doc-explorer (scripted)',
+  modelId: 'doc-explorer-v1',
+};
+
+/** Scripted agents. They are never models: they exist so the pipeline works without credentials, and are always labelled SIMULATED. */
+export const SIMULATED_SPECS: ModelSpec[] = [SIMULATED_SPEC, SIMULATED_EXPLORER_SPEC];
+export const isSimulatedKey = (key: string): boolean => SIMULATED_SPECS.some((s) => s.key === key);
+export const simulatedSpec = (key: string): ModelSpec => SIMULATED_SPECS.find((s) => s.key === key) ?? SIMULATED_SPEC;
 export function listAvailability(env = envOf(), verified: Record<string, string> = {}): ModelAvailability[] {
   const disabled = new Set((env.WT_DISABLE_MODELS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
   const rows: ModelAvailability[] = MODEL_KEYS.map((key) => {
@@ -143,22 +154,23 @@ export function listAvailability(env = envOf(), verified: Record<string, string>
       verifiedLiveAt: verified[key],
     };
   });
-  rows.push({
-    key: SIMULATED_SPEC.key,
-    family: 'reference',
-    displayName: SIMULATED_SPEC.displayName,
-    provider: SIMULATED_SPEC.provider,
-    sdk: 'scripted',
-    modelId: SIMULATED_SPEC.modelId,
-    status: 'AVAILABLE',
-    reason: 'SIMULATED: deterministic agent that follows the documentation literally. Not model inference.',
-    catalogue: 'unknown',
-    timeoutMs: SIMULATED_SPEC.timeoutMs,
-    maxInputTokens: SIMULATED_SPEC.maxInputTokens,
-    maxOutputTokens: 0,
-    retry: SIMULATED_SPEC.retry,
-    pricing: null,
-    mode: 'SIMULATED',
-  });
-  return rows;
+  for (const s of SIMULATED_SPECS) {
+    rows.push({
+      key: s.key,
+      family: 'reference',
+      displayName: s.displayName,
+      provider: s.provider,
+      sdk: 'scripted',
+      modelId: s.modelId,
+      status: 'AVAILABLE',
+      reason: s.key === 'doc-explorer' ? 'SIMULATED: deterministic agent that follows the documentation but retries a stale customer endpoint with the conventional path. Not model inference.' : 'SIMULATED: deterministic agent that follows the documentation literally. Not model inference.',
+      catalogue: 'unknown',
+      timeoutMs: s.timeoutMs,
+      maxInputTokens: s.maxInputTokens,
+      maxOutputTokens: 0,
+      retry: s.retry,
+      pricing: null,
+      mode: 'SIMULATED',
+    });
+  }  return rows;
 }

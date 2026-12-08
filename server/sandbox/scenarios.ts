@@ -1,7 +1,8 @@
 import { hashObject } from '../util.ts';
+import type { CustomContract } from './custom.ts';
 import { FIXTURE_VERSION, GROUND_TRUTH, SANDBOX_HOST, SANDBOX_TOKEN, SEED_REPORT } from './acmepay.ts';
 
-export type ScenarioKind = 'list' | 'get' | 'create_payment' | 'paginate' | 'rate_limit' | 'validation';
+export type ScenarioKind = 'list' | 'get' | 'create_payment' | 'paginate' | 'rate_limit' | 'validation' | 'custom';
 
 export interface ScenarioDef {
   slug: string;
@@ -16,6 +17,8 @@ export interface ScenarioDef {
   requiredMethod: 'GET' | 'POST';
   exercises: string[];
   expected: Record<string, unknown>;
+  /** Present for bring-your-own-contract scenarios: the contract the local sandbox enforces. */
+  custom?: CustomContract;
 }
 
 const intro = `You are integrating with the AcmePay Sandbox API (host: ${SANDBOX_HOST}). Use sandbox API key \`${SANDBOX_TOKEN}\`. Everything you need must come from the documentation provided.`;
@@ -97,6 +100,10 @@ export function scenarioHash(s: ScenarioDef): string {
   return hashObject(s);
 }
 
+export function scenarioSetHashOf(defs: ScenarioDef[]): string {
+  return hashObject(defs.map((d) => ({ slug: d.slug, hash: scenarioHash(d) })).sort((a, b) => a.slug.localeCompare(b.slug)));
+}
+
 export function scenarioSetHash(slugs: string[]): string {
   return hashObject(slugs.map((slug) => ({ slug, hash: scenarioHash(getScenario(slug) as ScenarioDef) })).sort((a, b) => a.slug.localeCompare(b.slug)));
 }
@@ -104,4 +111,10 @@ export function scenarioSetHash(slugs: string[]): string {
 /** Everything about the sandbox that affects results. Two runs are only comparable when this matches. */
 export function fixtureHash(): string {
   return hashObject({ FIXTURE_VERSION, GROUND_TRUTH, SEED_REPORT });
+}
+
+/** Fixture identity for a set of scenarios: custom contracts hash their own contract, AcmePay uses the seeded fixtures. */
+export function fixtureHashFor(defs: ScenarioDef[]): string {
+  const custom = defs.filter((d) => d.custom);
+  return custom.length ? hashObject(custom.map((d) => d.custom)) : fixtureHash();
 }

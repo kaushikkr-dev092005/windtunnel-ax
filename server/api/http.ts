@@ -69,7 +69,7 @@ export interface AuthDecision {
 export function authorize(req: Request, path: string, env = process.env): AuthDecision {
   const token = env.WT_ADMIN_TOKEN;
   const mutating = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
-  if (path === '/api/health' || path.startsWith('/api/sandbox/')) return { actor: 'anonymous', readOnlyOk: true };
+  if (path === '/api/health' || path.startsWith('/api/sandbox/') || path.startsWith('/api/public/')) return { actor: 'anonymous', readOnlyOk: true };
   if (token) {
     const given = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? '';
     const a = Buffer.from(given);

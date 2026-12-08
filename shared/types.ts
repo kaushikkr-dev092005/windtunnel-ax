@@ -134,6 +134,8 @@ export interface DriftItem {
   message: string;
   evidence: EvidenceRef[];
   suggestion: string;
+  /** Mechanical token replacements that repair the documentation on the evidence lines (used for contract-agnostic patches). */
+  fixes?: { from: string; to: string }[];
 }
 
 export interface ParsedDocumentation {

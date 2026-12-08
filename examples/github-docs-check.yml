@@ -1,0 +1,33 @@
+# Example: run a WindTunnel documentation check on pull requests that touch docs.
+# Copy to .github/workflows/docs-check.yml in the repository that holds your documentation.
+#
+# Secrets:  WT_URL (your deployed site), WT_ADMIN_TOKEN, WT_VERSION_ID (the documentation version the PR is based on).
+# By default this runs only the SIMULATED scripted agents (free). Add `--models claude,gpt --confirm-live` to use live
+# models through Netlify AI Gateway; that makes billable calls, so start with a small scenario list.
+name: docs-check
+on:
+  pull_request:
+    paths: ['docs/**']
+jobs:
+  windtunnel:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Diff of the documentation changes
+        run: git diff origin/${{ github.base_ref }}...HEAD -- docs/ > pr.diff
+      - name: Check the PR against the same tasks
+        env:
+          WT_ADMIN_TOKEN: ${{ secrets.WT_ADMIN_TOKEN }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/<your-org>/windtunnel-ax/master/scripts/pr-check.mjs -o pr-check.mjs
+          node pr-check.mjs --url "${{ secrets.WT_URL }}" --version "${{ secrets.WT_VERSION_ID }}" --diff pr.diff \
+            --models doc-follower,doc-explorer --out report.md --key "pr-${{ github.event.pull_request.number }}-${{ github.sha }}"
+      - name: Comment the report
+        if: always()
+        uses: marocchino/sticky-pull-request-comment@v2
+        with: { path: report.md }

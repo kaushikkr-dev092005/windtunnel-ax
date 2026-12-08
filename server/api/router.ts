@@ -15,7 +15,11 @@ import { buildHeatmap, compareRuns, dashboard, getFinding, getTrace, listFinding
 import { applyAcceptedPatches, decideAllPatches, decidePatch, exportVersion, getVersion, ingestDocumentation, listPatches, listVersions, previewAccepted, saveEditedVersion, suggestPatches, type Actor } from '../services/docs.ts';
 import { cancelRun, claimUnit, createRun, estimateRun, getEvents, getRun, getRunDetail, listRuns, runClaimedUnit, type UnitDeps } from '../services/runs.ts';
 import { estimateTokens, renderSnapshot } from '../ingest/parse.ts';
-import { getPassages } from '../services/docs.ts';
+import { createCustomProject, getContractKind, getCustomContract, getPassages } from '../services/docs.ts';
+import { addAttempt, assertPublicRun, buildExperimentResponse, createExperiment, experimentMarkdown, getExperimentRow, getPublishedRow, listExperiments, publishExperiment, unpublishExperiment } from '../services/experiments.ts';
+import { buildCustomContract, getPath, leafPaths, listGetOperations, parseSpec } from '../sandbox/custom.ts';
+import { WEATHER_ANSWER_FIELDS, WEATHER_DOCS, WEATHER_EXAMPLE_RESPONSE, WEATHER_SIM_INPUTS, WEATHER_SPEC, WEATHER_TASK } from '../sample/weather.ts';
+import { ACMEPAY_EXAMPLE_PR } from '../sample/acmepay-pr.ts';
 import { HttpError, isUuid } from '../util.ts';
 import { authorize, clientKey, errorResponse, json, rateLimit, readJson, SECURITY_HEADERS } from './http.ts';
 
@@ -220,7 +224,7 @@ const routes: Route[] = [
       const first = b.inputs[0];
       const kind = first?.kind === 'url' ? 'url' : first?.kind === 'file' ? 'upload' : 'paste';
       const { workspace, version } = await ingestDocumentation(db, { workspaceId: b.workspaceId, workspaceName: b.name, title: b.name, kind, inputs: b.inputs, sourceUrl: first?.kind === 'url' ? first.url : undefined }, actor);
-      return json({ workspaceId: workspace.id, versionId: version.id, summary: version.parsed.summary, drift: version.parsed.drift.length }, 201);
+      return json({ workspaceId: workspace.id, versionId: version.id, summary: version.parsed.summary, drift: version.parsed.drift.length, contractKind: await getContractKind(db, workspace.id) }, 201);
     },
   },
   {
@@ -230,7 +234,10 @@ const routes: Route[] = [
       const wid = id(c);
       const [ws] = await c.db.query('SELECT * FROM workspaces WHERE id=$1', [wid]);
       if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
-      return json({ workspace: ws, versions: await listVersions(c.db, wid), runs: await listRuns(c.db, wid) });
+      const kind = await getContractKind(c.db, wid);
+      const custom = kind === 'custom' ? await getCustomContract(c.db, wid) : null;
+      const scenarios = kind === 'acmepay' ? SCENARIOS.map((s) => ({ slug: s.slug, title: s.title, exercises: s.exercises, kind: s.kind })) : custom ? [{ slug: custom.scenario.slug, title: custom.scenario.title, exercises: custom.scenario.exercises, kind: 'custom' }] : [];
+      return json({ workspace: ws, contractKind: kind, contract: custom ? { name: custom.api_name, operation: custom.operation } : null, scenarios, versions: await listVersions(c.db, wid), runs: await listRuns(c.db, wid), experiments: await listExperiments(c.db, wid) });
     },
   },
   {
@@ -395,6 +402,167 @@ const routes: Route[] = [
       const w = c.url.searchParams.get('workspaceId');
       if (!w || !isUuid(w)) throw new HttpError(400, 'INVALID_REQUEST', 'workspaceId is required.');
       return json({ entries: await c.db.query('SELECT id, actor, action, entity_type, entity_id, detail, created_at FROM audit_log WHERE workspace_id=$1 ORDER BY id DESC LIMIT 200', [w]) });
+    },
+  },
+  // ------------------------------------------------------------ bring your own API contract
+  {
+    method: 'POST',
+    re: /^\/api\/contracts\/inspect$/,
+    limit: { key: 'inspect', perMinute: 30 },
+    handler: async (c) => {
+      const b = parse(z.object({ spec: z.string().min(2).max(1_000_000), exampleResponse: z.string().max(200_000).optional() }), await readJson(c.req));
+      const ops = listGetOperations(parseSpec(b.spec));
+      if (ops.length === 0) throw new HttpError(422, 'NO_GET_OPERATIONS', 'This OpenAPI file has no GET operations. Bring-your-own-contract supports one GET operation per project.');
+      let paths: string[] | undefined;
+      if (b.exampleResponse) {
+        try {
+          paths = leafPaths(JSON.parse(b.exampleResponse));
+        } catch {
+          throw new HttpError(422, 'EXAMPLE_INVALID', 'The example response is not valid JSON.');
+        }
+      }
+      return json({ operations: ops, examplePaths: paths });
+    },
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/contracts$/,
+    limit: { key: 'mutate', perMinute: 20 },
+    handler: async (c) => {
+      const b = parse(
+        z.object({
+          name: z.string().max(200).optional(),
+          spec: z.string().min(2).max(1_000_000),
+          operation: z.string().min(5).max(300),
+          docs: z.string().min(10).max(1_000_000),
+          docsName: z.string().max(100).optional(),
+          exampleResponse: z.string().min(2).max(200_000),
+          task: z.string().min(10).max(2000),
+          answerFields: z.array(z.object({ key: z.string().max(60), path: z.string().max(200) })).min(1).max(8),
+          simInputs: z.record(z.string().max(60), z.string().max(200)).optional(),
+        }),
+        await readJson(c.req),
+      );
+      let example: unknown;
+      try {
+        example = JSON.parse(b.exampleResponse);
+      } catch {
+        throw new HttpError(422, 'EXAMPLE_INVALID', 'The example response is not valid JSON.');
+      }
+      const built = buildCustomContract({ spec: b.spec, operation: b.operation, exampleResponse: example, task: b.task, answerFields: b.answerFields, name: b.name, simInputs: b.simInputs });
+      const { workspace, version } = await createCustomProject(c.db, { name: b.name || built.contract.name, docs: [{ name: b.docsName || 'docs-snippet.md', content: b.docs }], contract: built.contract, scenario: built.scenario, spec: b.spec, operation: b.operation }, c.actor);
+      return json({ workspaceId: workspace.id, versionId: version.id, summary: version.parsed.summary, drift: version.parsed.drift, scenario: { slug: built.scenario.slug, title: built.scenario.title, expected: built.scenario.expected } }, 201);
+    },
+  },
+  {
+    method: 'GET',
+    re: /^\/api\/demo\/weather$/,
+    handler: () => json({ name: 'Skyline Weather API (DEMO)', spec: WEATHER_SPEC, docs: WEATHER_DOCS, docsName: 'skyline-weather-docs.md', exampleResponse: JSON.stringify(WEATHER_EXAMPLE_RESPONSE, null, 2), task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, simInputs: WEATHER_SIM_INPUTS, operation: 'GET /forecast/{city}' }),
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/demo\/weather$/,
+    limit: { key: 'mutate', perMinute: 20 },
+    handler: async (c) => {
+      const existing = await c.db.query<{ id: string }>("SELECT id FROM workspaces WHERE is_demo=true AND contract_kind='custom' AND name LIKE 'Skyline Weather%' ORDER BY created_at LIMIT 1");
+      if (existing[0]) {
+        const v = await c.db.query<{ id: string }>('SELECT id FROM documentation_versions WHERE workspace_id=$1 ORDER BY version_number LIMIT 1', [existing[0].id]);
+        return json({ workspaceId: existing[0].id, versionId: v[0]?.id, created: false });
+      }
+      const built = buildCustomContract({ spec: WEATHER_SPEC, operation: 'GET /forecast/{city}', exampleResponse: WEATHER_EXAMPLE_RESPONSE, task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, name: 'Skyline Weather API (DEMO)', simInputs: WEATHER_SIM_INPUTS });
+      const { workspace, version } = await createCustomProject(c.db, { name: 'Skyline Weather API (DEMO)', docs: [{ name: 'skyline-weather-docs.md', content: WEATHER_DOCS }], contract: built.contract, scenario: built.scenario, spec: WEATHER_SPEC, operation: 'GET /forecast/{city}', isDemo: true }, c.actor);
+      return json({ workspaceId: workspace.id, versionId: version.id, created: true }, 201);
+    },
+  },
+  { method: 'GET', re: /^\/api\/demo\/pr-example$/, handler: () => json({ pr: ACMEPAY_EXAMPLE_PR }) },
+
+  // ------------------------------------------------------------ experiments (test this sentence, PR checks)
+  {
+    method: 'POST',
+    re: /^\/api\/experiments$/,
+    limit: { key: 'experiment', perMinute: 10 },
+    handler: async (c) => {
+      const b = parse(
+        z.object({
+          kind: z.enum(['sentence', 'pr']),
+          versionId: uuid,
+          title: z.string().max(200).optional(),
+          models: z.array(z.string().max(40)).min(1).max(2),
+          scenarios: z.array(z.string().max(80)).min(1).max(6),
+          attempts: z.number().int().min(1).max(5).default(1),
+          limits: limitsSchema.optional(),
+          replayBudget: z.number().int().min(0).max(10).default(3),
+          confirmLive: z.boolean().optional(),
+          idempotencyKey: z.string().min(8).max(100).optional(),
+          sentence: z.object({ page: z.string().max(200), startLine: z.number().int(), endLine: z.number().int(), replacement: z.string().max(6000) }).optional(),
+          diff: z.string().max(250_000).optional(),
+        }),
+        await readJson(c.req),
+      );
+      const r = await createExperiment(c.db, b, c.actor);
+      return json(r, r.reused ? 200 : 201);
+    },
+  },
+  {
+    method: 'GET',
+    re: /^\/api\/experiments$/,
+    handler: async (c) => {
+      const w = c.url.searchParams.get('workspaceId');
+      if (!w || !isUuid(w)) throw new HttpError(400, 'INVALID_REQUEST', 'workspaceId is required.');
+      return json({ experiments: await listExperiments(c.db, w) });
+    },
+  },
+  { method: 'GET', re: /^\/api\/experiments\/([^/]+)$/, handler: async (c) => json(await buildExperimentResponse(c.db, await getExperimentRow(c.db, id(c)), true)) },
+  {
+    method: 'GET',
+    re: /^\/api\/experiments\/([^/]+)\/report\.md$/,
+    handler: async (c) => new Response(experimentMarkdown(await buildExperimentResponse(c.db, await getExperimentRow(c.db, id(c)), true)), { headers: { 'content-type': 'text/markdown; charset=utf-8', ...SECURITY_HEADERS } }),
+  },
+  { method: 'POST', re: /^\/api\/experiments\/([^/]+)\/publish$/, limit: { key: 'mutate', perMinute: 30 }, handler: async (c) => json(await publishExperiment(c.db, id(c), c.actor)) },
+  { method: 'POST', re: /^\/api\/experiments\/([^/]+)\/unpublish$/, limit: { key: 'mutate', perMinute: 30 }, handler: async (c) => (await unpublishExperiment(c.db, id(c), c.actor), json({ ok: true })) },
+  {
+    method: 'POST',
+    re: /^\/api\/experiments\/([^/]+)\/attempt$/,
+    limit: { key: 'experiment', perMinute: 10 },
+    handler: async (c) => json(await addAttempt(c.db, await getExperimentRow(c.db, id(c)), 'owner', c.actor), 201),
+  },
+
+  // ------------------------------------------------------------ public, read-only experiment links (no admin token)
+  {
+    method: 'GET',
+    re: /^\/api\/public\/experiments\/([^/]+)$/,
+    limit: { key: 'public-read', perMinute: 60 },
+    handler: async (c) => json(await buildExperimentResponse(c.db, await getPublishedRow(c.db, c.params[0] as string), false)),
+  },
+  {
+    method: 'GET',
+    re: /^\/api\/public\/experiments\/([^/]+)\/report\.md$/,
+    limit: { key: 'public-read', perMinute: 60 },
+    handler: async (c) => new Response(experimentMarkdown(await buildExperimentResponse(c.db, await getPublishedRow(c.db, c.params[0] as string), false)), { headers: { 'content-type': 'text/markdown; charset=utf-8', ...SECURITY_HEADERS } }),
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/public\/experiments\/([^/]+)\/replay$/,
+    limit: { key: 'public-replay', perMinute: 6 },
+    handler: async (c) => {
+      const exp = await getPublishedRow(c.db, c.params[0] as string);
+      const r = await addAttempt(c.db, exp, 'public_replay', { name: 'public-replay' });
+      const fresh = await buildExperimentResponse(c.db, await getExperimentRow(c.db, exp.id), false);
+      return json({ ...r, pendingUnits: fresh.pendingUnits, replay: fresh.replay }, r.resumed ? 200 : 201);
+    },
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/public\/experiments\/([^/]+)\/execute$/,
+    limit: { key: 'public-execute', perMinute: 90 },
+    handler: async (c) => {
+      const b = parse(z.object({ runId: uuid, modelRunId: uuid, scenario: z.string().max(80) }), await readJson(c.req));
+      const exp = await getPublishedRow(c.db, c.params[0] as string);
+      await assertPublicRun(c.db, exp, b.runId);
+      const unit = await claimUnit(c.db, b.runId, b.modelRunId, b.scenario);
+      return sse(async (send) => {
+        await runClaimedUnit(c.db, unit, send, c.deps.unitDeps);
+      }, c.req.signal);
     },
   },
   { method: '*', re: /^\/api\/sandbox\/acmepay\/.*$/, limit: { key: 'sandbox', perMinute: 240 }, handler: sandboxRoute },

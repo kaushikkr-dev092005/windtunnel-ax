@@ -15,7 +15,7 @@ export function LaunchRun() {
   const { workspaceId } = useParams();
   const [sp] = useSearchParams();
   const nav = useNavigate();
-  const project = useApi<{ workspace: { name: string }; versions: VersionSummary[]; runs: RunRow[] }>(`/api/workspaces/${workspaceId}`);
+  const project = useApi<{ workspace: { name: string }; contractKind: string; scenarios: { slug: string; title: string; exercises: string[] }[]; versions: VersionSummary[]; runs: RunRow[] }>(`/api/workspaces/${workspaceId}`);
   const settings = useApi<SettingsResponse>('/api/settings');
   const [versionId, setVersionId] = useState(sp.get('version') ?? '');
   const [models, setModels] = useState<string[]>([]);
@@ -30,8 +30,8 @@ export function LaunchRun() {
     if (project.data && !versionId) setVersionId(project.data.versions[0]?.id ?? '');
   }, [project.data, versionId]);
   useEffect(() => {
-    if (settings.data && scenarios.length === 0) setScenarios(settings.data.scenarios.map((s) => s.slug));
-  }, [settings.data, scenarios.length]);
+    if (project.data && scenarios.length === 0) setScenarios(project.data.scenarios.map((s) => s.slug));
+  }, [project.data, scenarios.length]);
 
   // "Run the same suite again": copy models and scenarios from an earlier run so comparisons stay fair.
   const repeat = sp.get('repeat');
@@ -102,6 +102,9 @@ export function LaunchRun() {
   return (
     <>
       <PageHeader eyebrow={`Project · ${p.workspace.name}`} title="Launch an evaluation" />
+      {p.contractKind === 'none' && (
+        <div className="mb-6"><ErrorBox error="This project has no reference API contract, so there is nothing to execute against and no findings can be computed. Attach your OpenAPI operation with Bring your API (left menu), or ingest the AcmePay demo documentation." /></div>
+      )}
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <div className="space-y-6">
           <Panel title="1 · Documentation version">
@@ -149,7 +152,7 @@ export function LaunchRun() {
 
           <Panel title={`3 · Scenarios (max ${maxScenarios})`}>
             <ul className="grid gap-2 md:grid-cols-2">
-              {s.scenarios.map((sc) => (
+              {p.scenarios.map((sc) => (
                 <li key={sc.slug}>
                   <label className="flex cursor-pointer items-start gap-3 border border-ink-700 bg-ink-900 p-3 hover:border-ink-500">
                     <input type="checkbox" checked={scenarios.includes(sc.slug)} onChange={() => toggle(scenarios, setScenarios, sc.slug)} className="mt-1 accent-[#35e0d0]" />

@@ -55,6 +55,25 @@ function Tunnel() {
   );
 }
 
+function TrySentence() {
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ workspaceId: string; versionId: string }>('/api/demo/seed', { method: 'POST' });
+      nav(`/app/p/${r.workspaceId}/experiment/new?version=${r.versionId}`);
+    } catch {
+      nav('/app');
+    }
+  };
+  return (
+    <Button onClick={() => void go()} disabled={busy}>
+      {busy ? 'Preparing…' : 'Change one sentence'}
+    </Button>
+  );
+}
+
 function ExampleReport() {
   const dash = useApi<{ workspaces: WorkspaceSummary[] }>('/api/dashboard');
   const demo = dash.data?.workspaces.find((w) => w.is_demo && w.latest_run_id);
@@ -137,8 +156,13 @@ export function Landing() {
         <p className="mt-6 max-w-2xl text-lg text-paper-dim">
           WindTunnel gives six model families the same API documentation and the same integration tasks, makes them call a real sandbox, and checks every request against the API contract. You see exactly which sentence of your docs sent an agent the wrong way, fix it, and re-run the identical experiment.
         </p>
+        <blockquote className="mt-6 max-w-2xl border-l-2 border-amber pl-4 text-base text-paper">
+          This API call failed. Change one sentence in the docs and see whether two coding agents can complete the same task.
+        </blockquote>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <LinkButton to="/app/ingest" variant="primary">Stress-test your documentation</LinkButton>
+          <TrySentence />
+          <LinkButton to="/app/contract">Bring your own API</LinkButton>
           <LinkButton to="/app">Open the demo project</LinkButton>
         </div>
       </section>

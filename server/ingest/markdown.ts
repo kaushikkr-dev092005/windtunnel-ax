@@ -176,7 +176,10 @@ const PAGINATION_TOKENS: [string, RegExp][] = [
 const AUTH_HEADERS = ['authorization', 'x-api-key', 'api-key', 'x-auth-token', 'x-acme-key', 'x-api-token'];
 
 export function isAuthHeader(name: string): boolean {
-  return AUTH_HEADERS.includes(name.toLowerCase()) || /(^|-)(api-?key|token|auth)$/i.test(name);
+  const n = name.toLowerCase();
+  if (/^(idempotency|content|if|cache|accept|user)-/.test(n)) return false;
+  // X-Skyline-Key, X-Auth-Token, Api-Key, ...
+  return AUTH_HEADERS.includes(n) || /(^|-)(api-?key|token|auth|secret|key)$/i.test(n);
 }
 
 export function extractFromPassages(passages: Passage[]): MarkdownExtraction {
@@ -310,7 +313,7 @@ export function extractFromPassages(passages: Passage[]): MarkdownExtraction {
     lines.forEach((line, i) => {
       const ev = (): EvidenceRef => ({ passageId: p.id, page: p.page, startLine: p.startLine + i, endLine: p.startLine + i, quote: line.trim().slice(0, 300) });
       if (/\b(bearer|api[- ]?key|authenticat|authoriz)/i.test(line)) {
-        const hdr = /\b(Authorization|X-API-Key|Api-Key|X-Auth-Token)\b/i.exec(line)?.[1];
+        const hdr = /\b(Authorization|Api-Key|X-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-(?:Key|Token))\b/i.exec(line)?.[1];
         addFact({ kind: 'auth', key: hdr ?? (/bearer/i.test(line) ? 'Bearer' : 'prose'), text: line.trim().slice(0, 300), evidence: [ev()] });
         if (current) current.endpoint.authMentioned = true;
       }

@@ -37,5 +37,6 @@ export const MODEL_LABELS: Record<string, { name: string; provider: string }> = 
   kimi: { name: 'Kimi', provider: 'Moonshot AI' },
   qwen: { name: 'Qwen', provider: 'Alibaba' },
   'doc-follower': { name: 'Doc-follower', provider: 'scripted · not a model' },
+  'doc-explorer': { name: 'Doc-explorer', provider: 'scripted · not a model' },
 };
-export const MODEL_ORDER = ['claude', 'gpt', 'gemini', 'deepseek', 'kimi', 'qwen', 'doc-follower'];
+export const MODEL_ORDER = ['claude', 'gpt', 'gemini', 'deepseek', 'kimi', 'qwen', 'doc-follower', 'doc-explorer'];

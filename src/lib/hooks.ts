@@ -10,7 +10,7 @@ export interface Async<T> {
 }
 
 /** Loads `path` and optionally polls while `pollMs` is set and `keepPolling(data)` returns true. */
-export function useApi<T>(path: string | null, opts: { pollMs?: number; keepPolling?: (d: T) => boolean } = {}): Async<T> {
+export function useApi<T>(path: string | null, opts: { pollMs?: number; keepPolling?: (d: T) => boolean; anonymous?: boolean } = {}): Async<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
@@ -30,7 +30,7 @@ export function useApi<T>(path: string | null, opts: { pollMs?: number; keepPoll
     const load = async (first: boolean) => {
       if (first) setLoading(true);
       try {
-        const d = await api<T>(path, { signal: ctl.signal });
+        const d = await api<T>(path, { signal: ctl.signal, anonymous: opts.anonymous });
         if (cancelled) return;
         setData(d);
         setError(null);

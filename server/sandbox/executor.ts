@@ -6,7 +6,7 @@
 import type { TraceToolCall, Violation } from '../../shared/types.ts';
 import { redactHeaders, redactValue } from '../security/redact.ts';
 import { truncate } from '../util.ts';
-import { handleSandboxRequest, SANDBOX_BASE_URL, SANDBOX_HOST, type SandboxSession } from './acmepay.ts';
+import type { Sandbox } from './index.ts';
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const FORBIDDEN_HEADERS = new Set(['host', 'content-length', 'connection', 'transfer-encoding', 'cookie']);
@@ -50,7 +50,7 @@ function blocked(code: string, message: string, args: HttpToolArgs, violation: V
   };
 }
 
-export function executeHttpTool(session: SandboxSession, args: HttpToolArgs, validPassageIds: ReadonlySet<string>): ToolExecution {
+export function executeHttpTool(session: Sandbox, args: HttpToolArgs, validPassageIds: ReadonlySet<string>): ToolExecution {
   const started = performance.now();
   const method = typeof args.method === 'string' ? args.method.toUpperCase() : '';
   if (!METHODS.has(method)) return blocked('invalid_tool_input', 'method must be one of GET, POST, PUT, PATCH, DELETE', args, null, started);
@@ -58,14 +58,14 @@ export function executeHttpTool(session: SandboxSession, args: HttpToolArgs, val
 
   let target: URL;
   try {
-    target = new URL(args.url.startsWith('/') ? `${SANDBOX_BASE_URL}${args.url}` : args.url);
+    target = new URL(args.url.startsWith('/') ? `https://${session.host}${args.url}` : args.url);
   } catch {
     return blocked('invalid_tool_input', 'url is not a valid URL', args, null, started);
   }
-  if (!/^https?:$/.test(target.protocol) || target.hostname !== SANDBOX_HOST) {
+  if (!/^https?:$/.test(target.protocol) || target.hostname !== session.host) {
     return blocked(
       'blocked_by_policy',
-      `Requests are only permitted to the sandbox host ${SANDBOX_HOST}. "${target.hostname}" is outside the sandbox and was not contacted.`,
+      `Requests are only permitted to the sandbox host ${session.host}. "${target.hostname}" is outside the sandbox and was not contacted.`,
       args,
       { code: 'blocked_host', where: 'route', field: target.hostname, message: `host ${target.hostname} is not the sandbox host` },
       started,
@@ -101,7 +101,7 @@ export function executeHttpTool(session: SandboxSession, args: HttpToolArgs, val
     return blocked('invalid_tool_input', 'GET requests cannot have a body', args, null, started);
   }
 
-  const res = handleSandboxRequest(session, { method, url: target.toString(), headers, body });
+  const res = session.handle({ method, url: target.toString(), headers, body });
   const evidence = Array.isArray(args.evidence) ? args.evidence.filter((e): e is string => typeof e === 'string').map((e) => e.replace(/^\[?passage:/, '').replace(/\]$/, '')).slice(0, 10) : [];
 
   const visibleHeaders = Object.fromEntries(Object.entries(res.headers).filter(([k]) => ['content-type', 'retry-after', 'allow', 'www-authenticate', 'idempotent-replayed'].includes(k)));

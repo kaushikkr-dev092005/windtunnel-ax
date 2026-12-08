@@ -1,6 +1,11 @@
 import { Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
 import { Compare } from './pages/Compare';
+import { ContractNew } from './pages/ContractNew';
+import { ExperimentNew } from './pages/ExperimentNew';
+import { ExperimentRun } from './pages/ExperimentRun';
+import { PrCheckNew } from './pages/PrCheckNew';
+import { PublicExperiment } from './pages/PublicExperiment';
 import { ControlRoom } from './pages/ControlRoom';
 import { Dashboard } from './pages/Dashboard';
 import { Ingest } from './pages/Ingest';
@@ -16,9 +21,14 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
+      <Route path="/x/:token" element={<PublicExperiment />} />
       <Route path="/app" element={<Shell />}>
         <Route index element={<Dashboard />} />
         <Route path="ingest" element={<Ingest />} />
+        <Route path="contract" element={<ContractNew />} />
+        <Route path="experiments/:experimentId" element={<ExperimentRun />} />
+        <Route path="p/:workspaceId/experiment/new" element={<ExperimentNew />} />
+        <Route path="p/:workspaceId/pr-check" element={<PrCheckNew />} />
         <Route path="p/:workspaceId" element={<Project />} />
         <Route path="p/:workspaceId/launch" element={<LaunchRun />} />
         <Route path="runs/:runId" element={<RunResults />} />

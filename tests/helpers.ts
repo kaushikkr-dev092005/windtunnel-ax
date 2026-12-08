@@ -12,7 +12,7 @@ export function parsePages(pages: DocPage[]): ParsedDocumentation {
 
 export async function runScripted(doc: ParsedDocumentation, scenario: ScenarioDef): Promise<{ run: AgentRunResult; evaluation: ScenarioEvaluation }> {
   const run = await runAgent({
-    adapter: new ScriptedAdapter(SIMULATED_SPEC, doc),
+    adapter: new ScriptedAdapter(SIMULATED_SPEC, doc, scenario),
     scenario,
     snapshot: renderSnapshot(doc.passages),
     validPassageIds: new Set(doc.passages.map((p) => p.id)),
