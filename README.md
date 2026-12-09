@@ -8,6 +8,55 @@ Claude Haiku 4.5 and GPT-4.1 mini each retrieved the customer in **3/3 attempts 
 
 Adversarial documentation testing for AI coding agents. Six model families receive the same API documentation snapshot and the same integration tasks, make real requests against a deterministic API sandbox, and a deterministic evaluator checks every request against the API contract. Failures are classified, linked to documentation evidence, repaired in a versioned editor, and re-run on identical scenarios.
 
+## Website demo
+
+[![WindTunnel AX homepage with links to the six recorded comparisons and the free scripted trial](docs/images/homepage.png)](https://windtunnel-ax.netlify.app)
+
+<details>
+<summary>See the first differing request and the weather contract workspace</summary>
+
+**Recorded comparison.** On Claude’s first attempt, the original endpoint returned 404. The corrected path reached the customer endpoint immediately. After correcting the auth header, both attempts finished successfully.
+
+[![Claude’s side-by-side traces showing GET /v1/clients/cus_007 and GET /v1/customers/cus_007, with three requests on the original and two on the replacement](docs/images/recorded-comparison.png)](https://windtunnel-ax.netlify.app/x/h2rA0jiS7JU8W0mVydItScJN)
+
+**Bring your API.** Loading the weather example fills the contract and task. The overview shows the selected forecast endpoint and the answer fields the sandbox will check.
+
+[![Weather contract workspace showing the OpenAPI editor and the test overview for a three-day Lisbon forecast](docs/images/weather-contract.png)](https://windtunnel-ax.netlify.app/app/contract)
+
+</details>
+
+## Local setup
+
+Install Git and Node.js with npm. The project has been tested with Node.js 26. From a terminal, run:
+
+```bash
+git clone https://github.com/kaushikkr-dev092005/windtunnel-ax.git
+cd windtunnel-ax
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite (usually [localhost:5173](http://localhost:5173)). The scripted demo runs locally without provider keys or a linked Netlify account. On Windows PowerShell, use `npm.cmd` if script execution is restricted.
+
+**Run your first comparison**
+
+1. On the homepage, choose **Try your own edit** to open a private copy of the sample documentation.
+2. Keep the suggested customer-endpoint fix or edit it, then choose **Run both agents on both versions**.
+3. Open **Show me where they diverged** to compare the requests and responses. Each scripted agent runs three attempts on each version.
+
+To try your own contract, open [Bring your API](http://localhost:5173/app/contract), choose **Load weather example**, then **Create project with this contract**. Choose **Run an evaluation** when you’re ready to test it.
+
+**Verify the installation**
+
+```bash
+npm test                       # Unit and integration tests
+npm run build                  # Type-check and create the production build
+npx playwright install chromium
+npm run test:e2e               # Browser workflows
+```
+
+With the dev server running, `npm run smoke` exercises the scripted evaluation, repair and comparison over HTTP. See [Netlify setup](#netlify-setup) for deployment and live model configuration.
+
 ## What is real and what is not
 
 | Label | Meaning |
@@ -17,19 +66,6 @@ Adversarial documentation testing for AI coding agents. Six model families recei
 | **DEMO** | The fictional *AcmePay Sandbox API* sample project with deliberately flawed documentation. |
 
 Models without credentials are shown as **unavailable** and recorded as `NOT_RUN`. They are never counted as successes and never simulated. Provider/timeouts/rate-limit failures are `INFRA_FAILURE` and excluded from the success rate.
-
-## Quick start
-
-```bash
-npm install
-npm run dev            # http://localhost:5173
-```
-
-Open the app, choose **Open the demo project**, then **Launch evaluation**. With no credentials the scripted agent is preselected. Run it, open the heatmap, open **Repair studio**, generate and accept patches, apply them, **Run the same suite**, then compare.
-
-Other commands: `npm test` (unit + integration, no network or paid calls), `npm run test:e2e` (Playwright browser workflow), `npm run smoke` (HTTP smoke test against a running server), `npm run build`, `npm run db:migrate`, `WT_LIVE_TESTS=1 npm run test:live` (opt-in, billable).
-
-Node 22+ is required (developed on Node 26). On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
 ## Netlify setup
 
