@@ -3,7 +3,7 @@ import { resetRateLimits } from '../server/api/http.ts';
 import { handleApi } from '../server/api/router.ts';
 import { getDb, resetDbForTests } from '../server/db/client.ts';
 import { ACMEPAY_FLAWED_DOCS } from '../server/sample/acmepay-docs.ts';
-import { purgeExpiredTrials } from '../server/services/trials.ts';
+import { createTrial, purgeExpiredTrials } from '../server/services/trials.ts';
 import { efficiencyHeadline, type ExperimentResponse } from '../shared/experiment.ts';
 
 process.env.WT_DB = 'memory';
@@ -97,6 +97,33 @@ describe('visitor trials (public, simulated, isolated)', () => {
       const full = await j<ExperimentResponse>(await call('GET', `/api/public/trials/${t}/experiments/${e.id}`));
       expect(full.experiment.label).toBe('SIMULATED'); // extra fields in the request are ignored
       expect(full.experiment.attempts).toBe(3);
+    }
+  });
+
+  it('admits exactly one concurrent signup when one quota slot remains', async () => {
+    const db = await getDb();
+    const [before] = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM workspaces WHERE trial_token IS NOT NULL");
+    process.env.WT_PUBLIC_TRIALS_PER_DAY = String(before!.n + 1);
+    try {
+      const results = await Promise.allSettled([createTrial(db), createTrial(db), createTrial(db)]);
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      for (const result of results) if (result.status === 'rejected') expect(result.reason.code).toBe('DAILY_TRIAL_LIMIT');
+      expect(await db.query("SELECT id FROM workspaces WHERE name='Visitor copy (SIMULATED)' AND (trial_token IS NULL OR trial_expires_at IS NULL)")).toHaveLength(0);
+    } finally { delete process.env.WT_PUBLIC_TRIALS_PER_DAY; }
+  });
+
+  it('rolls back the imported workspace when attaching the trial token fails', async () => {
+    const db = await getDb();
+    const count = () => db.query("SELECT count(*)::int AS n FROM workspaces");
+    const before = await count();
+    await db.query("CREATE FUNCTION reject_trial_token() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected failure'; END $$");
+    await db.query("CREATE TRIGGER reject_trial BEFORE UPDATE OF trial_token ON workspaces FOR EACH ROW EXECUTE FUNCTION reject_trial_token()");
+    try {
+      await expect(createTrial(db)).rejects.toThrow('injected failure');
+      expect(await count()).toEqual(before);
+    } finally {
+      await db.query('DROP TRIGGER reject_trial ON workspaces');
+      await db.query('DROP FUNCTION reject_trial_token()');
     }
   });
 

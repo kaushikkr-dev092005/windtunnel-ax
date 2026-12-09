@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { attemptsText, observedScore, isLimitedEvidence, thinEvidence, verdictTitle, type ExperimentResponse, type ExperimentRow, type Verdict } from '@shared/experiment';
+import { prEvidence } from '@shared/prEvidence';
 import { DiffView } from './DiffView';
 import { DivergencePanel } from './DivergencePanel';
 import { Button, ModeBadge, Panel, Tag, cx } from './ui';
@@ -79,6 +80,20 @@ export function ExperimentView({
   actions?: React.ReactNode;
 }) {
   const e = data.experiment;
+  const publicToken = mode === 'public' ? token : mode === 'owner' ? data.shareToken : null;
+  const [copyStatus, setCopyStatus] = useState('');
+  const [manualCopy, setManualCopy] = useState('');
+  const copyEvidence = async () => {
+    const markdown = prEvidence(data, new URL(`/x/${publicToken}`, window.location.origin).href);
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopyStatus('Evidence copied.');
+      setManualCopy('');
+    } catch {
+      setManualCopy(markdown);
+      setCopyStatus('Select and copy the Markdown below.');
+    }
+  };
   // Open on the most informative row: an outcome that changed, else a request sequence that changed, else the first row.
   const firstDiff = useMemo(() => data.rows.find((r) => r.identicalPairs < r.pairs) ?? data.rows[0], [data.rows]);
   const [sel, setSel] = useState<string | null>(firstDiff ? `${firstDiff.modelKey}|${firstDiff.scenario}` : null);
@@ -133,8 +148,11 @@ export function ExperimentView({
         <Tag>{e.kind === 'sentence' ? 'single-sentence experiment' : 'documentation PR check'}</Tag>
         {mode === 'public' && <Tag tone="infra">read-only public link</Tag>}
         {mode === 'trial' && <Tag tone="infra">your private copy</Tag>}
-        <div className="ml-auto flex gap-2">{actions}</div>
+        <div className="ml-auto flex flex-wrap gap-2">{publicToken && <Button onClick={copyEvidence}>Copy evidence for a docs PR</Button>}{actions}</div>
       </div>
+
+      {copyStatus && <p role="status">{copyStatus}</p>}
+      {manualCopy && <textarea className="w-full font-mono" aria-label="PR evidence Markdown" readOnly value={manualCopy} onFocus={e => e.target.select()} />}
 
       {/* The change under test */}
       {e.kind === 'sentence' ? (

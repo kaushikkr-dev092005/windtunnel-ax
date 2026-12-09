@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('a public visitor can edit a sentence and run the scripted agents from the landing page', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Change one sentence' }).click();
+  await page.getByRole('link', { name: 'Try your own edit', exact: true }).click();
 
   // Opens directly on the editable sentence, labelled Simulated, in a private copy.
   await expect(page).toHaveURL(/\/try\/[A-Za-z0-9_-]{16,}$/);

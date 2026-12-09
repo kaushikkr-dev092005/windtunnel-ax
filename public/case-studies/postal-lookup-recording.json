@@ -1,0 +1,563 @@
+{
+  "experiment": {
+    "id": "160d0089-af12-43c8-a4ad-fb1e6281e85f",
+    "workspaceId": "158c5578-82bd-4ca7-bec8-b736b2557f1d",
+    "kind": "sentence",
+    "title": "Does naming the first place and state fields help?",
+    "label": "SIMULATED",
+    "attempts": 3,
+    "limits": {
+      "maxTurns": 14,
+      "timeoutMs": 45000,
+      "maxRetries": 2,
+      "concurrency": 3,
+      "maxRequests": 12,
+      "maxScenarios": 6,
+      "maxInputTokens": 60000,
+      "maxOutputTokens": 1800
+    },
+    "baseVersion": {
+      "id": "b6529631-444d-4ba1-a102-2502f0ffee8f",
+      "number": 1
+    },
+    "headVersion": {
+      "id": "33e70881-ec17-4a7b-9866-045bd2f41382",
+      "number": 2
+    },
+    "models": [
+      {
+        "key": "doc-follower",
+        "mode": "SIMULATED",
+        "modelId": "literal-doc-follower-v1"
+      }
+    ],
+    "scenarios": [
+      {
+        "slug": "custom-task",
+        "title": "Look up US ZIP code 90210 and report the first place name and two-l…"
+      }
+    ],
+    "target": {
+      "page": "postal-lookup.md",
+      "endLine": 2,
+      "startLine": 1
+    },
+    "originalText": "Structure: api.zippopotam.us/country/postal-code\nExample: api.zippopotam.us/us/90210",
+    "replacementText": "Structure: api.zippopotam.us/country/postal-code\nExample: api.zippopotam.us/us/90210\nFor the first matching place, read `place name` and `state abbreviation` from the first object in `places`; `state` contains the full state name.",
+    "context": {
+      "before": [],
+      "after": [],
+      "firstLine": 1
+    },
+    "diffText": null,
+    "changedLines": null,
+    "createdAt": "2026-12-09T07:09:26.462Z",
+    "publishedAt": "2026-12-09T07:09:27.445Z",
+    "fixtureHash": "12888c8ba98d12ba659ffed975846c41faad6b6842f3a5dfd63d873f7edac848",
+    "scenarioSetHash": "edb7c39548524501bb8fba4e4d31d3c29530b55fb812635f4b0bcd31f604bb25"
+  },
+  "cells": [
+    {
+      "variant": "base",
+      "modelKey": "doc-follower",
+      "modelId": "literal-doc-follower-v1",
+      "mode": "SIMULATED",
+      "scenario": "custom-task",
+      "traces": [
+        {
+          "metricId": "914c0369-0d71-4081-b040-e60296276f34",
+          "runId": "4f70df50-692c-4a6f-92eb-e78128a9255e",
+          "attempt": 1,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 35,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:26.671Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        },
+        {
+          "metricId": "a48351d9-df20-4d42-b362-91e28a122f44",
+          "runId": "aadb24de-a9d4-42f5-add6-9c575eebe449",
+          "attempt": 2,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 7,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:26.943Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        },
+        {
+          "metricId": "f9a8231e-6f8c-4666-b60b-a7ab2c9d6fad",
+          "runId": "dab67bae-7875-4999-b065-3db03cc61c52",
+          "attempt": 3,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 29,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:27.070Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        }
+      ],
+      "unavailableReason": null
+    },
+    {
+      "variant": "head",
+      "modelKey": "doc-follower",
+      "modelId": "literal-doc-follower-v1",
+      "mode": "SIMULATED",
+      "scenario": "custom-task",
+      "traces": [
+        {
+          "metricId": "e767ac6b-5ad7-401a-9685-1eb7db369160",
+          "runId": "3b5ba79d-0ff9-42c2-8e75-01e10da8a499",
+          "attempt": 1,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 29,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:26.842Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        },
+        {
+          "metricId": "9d0fe468-d6dc-483e-8112-849191ea67e7",
+          "runId": "a01b0061-f8fd-4ec4-8404-f6d3912ab323",
+          "attempt": 2,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 8,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:26.983Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        },
+        {
+          "metricId": "269c2064-98ff-40f3-866d-3eb690226ac2",
+          "runId": "039b3a82-3b49-4647-ad58-c9fab300691c",
+          "attempt": 3,
+          "origin": "owner",
+          "status": "DONE",
+          "outcome": "FAIL",
+          "requestCount": 0,
+          "latencyMs": 21,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "completedAt": "2026-12-09T07:09:27.203Z",
+          "finalAnswer": {},
+          "assumptions": [],
+          "error": null,
+          "assertions": [
+            {
+              "id": "op.succeeded",
+              "level": "task",
+              "actual": "no request to this operation was made",
+              "passed": false,
+              "expected": "at least one 2xx response from GET /us/90210",
+              "description": "GET /us/90210 returned a success response"
+            },
+            {
+              "id": "answer.submitted",
+              "level": "task",
+              "actual": "submitted",
+              "passed": true,
+              "expected": "submit_result called with an answer",
+              "description": "The agent submitted a structured result"
+            },
+            {
+              "id": "answer.correct",
+              "level": "task",
+              "actual": "{}",
+              "passed": false,
+              "category": "RESPONSE_INTERPRETATION_FAILURE",
+              "expected": "{\"place_name\":\"Beverly Hills\",\"state_abbreviation\":\"CA\"}",
+              "description": "The reported answer matches ground truth derived from the sandbox"
+            },
+            {
+              "id": "grounding.cited",
+              "level": "diagnostic",
+              "actual": "0 of 0 request(s) lacked a valid citation; 0 invalid passage id(s) cited",
+              "passed": true,
+              "expected": "each request cites ≥1 valid passage id",
+              "description": "Every API request cites documentation passages that exist"
+            },
+            {
+              "id": "grounding.assumptions",
+              "level": "diagnostic",
+              "actual": "none declared",
+              "passed": true,
+              "expected": "no declared assumptions",
+              "description": "The agent did not need to rely on undocumented assumptions"
+            }
+          ],
+          "calls": [],
+          "findings": [
+            {
+              "category": "TASK_INCOMPLETE",
+              "severity": "HIGH",
+              "attribution": "MODEL_BEHAVIOR",
+              "failedAssertion": "op.succeeded: GET /us/90210 was never successfully called",
+              "actualAction": "No API request was made (termination: submitted)",
+              "expectedBehavior": "Call GET /us/90210 and receive a 2xx response",
+              "suggestedFix": "Consider adding an end-to-end walkthrough for this task so agents know which calls to make and when they are done.",
+              "recovered": false,
+              "confidence": 0.7
+            }
+          ]
+        }
+      ],
+      "unavailableReason": null
+    }
+  ],
+  "rows": [
+    {
+      "modelKey": "doc-follower",
+      "modelId": "literal-doc-follower-v1",
+      "mode": "SIMULATED",
+      "scenario": "custom-task",
+      "scenarioTitle": "Look up US ZIP code 90210 and report the first place name and two-l…",
+      "base": {
+        "attempted": 3,
+        "completed": 0,
+        "infra": 0,
+        "notRun": 0,
+        "pending": 0
+      },
+      "head": {
+        "attempted": 3,
+        "completed": 0,
+        "infra": 0,
+        "notRun": 0,
+        "pending": 0
+      },
+      "verdict": "NO_DIFFERENCE",
+      "pairs": 3,
+      "matchedBasePasses": 0,
+      "matchedHeadPasses": 0,
+      "excludedPairs": 0,
+      "identicalPairs": 3,
+      "extraRequests": 0,
+      "fewerRequestPairs": 0,
+      "moreRequestPairs": 0,
+      "failedRemoved": 0,
+      "failedRemovedEach": 0
+    }
+  ],
+  "overall": "NO_DIFFERENCE",
+  "pendingUnits": [],
+  "replay": {
+    "budget": 0,
+    "used": 0,
+    "remaining": 0,
+    "dailyRemaining": 11,
+    "inProgress": false
+  },
+  "affected": {}
+}

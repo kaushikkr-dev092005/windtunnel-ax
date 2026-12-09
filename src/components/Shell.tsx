@@ -1,4 +1,7 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { OxLogo } from '../landing/Shell';
+import '../pages/contract.css';
 import { cx } from './ui';
 import { useApi } from '../lib/hooks';
 
@@ -30,19 +33,22 @@ export function Logo({ className }: { className?: string }) {
 }
 
 export function Shell() {
+  const contract = useLocation().pathname.replace(/\/$/, '') === '/app/contract';
+  const [menu, setMenu] = useState(false);
   const health = useApi<Health>('/api/health');
   const dbDown = health.error || (health.data && !health.data.ok);
   return (
-    <div className="flex min-h-full flex-col md:flex-row">
+    <div className={cx("flex min-h-full flex-col md:flex-row", contract && "contract-shell")}>
       <aside className="flex shrink-0 flex-col border-b border-ink-700 bg-ink-900 md:w-56 md:border-b-0 md:border-r">
         <div className="border-b border-ink-700 px-4 py-4">
           <NavLink to="/" aria-label="WindTunnel AX home">
-            <Logo />
+            {contract ? <OxLogo /> : <Logo />}
           </NavLink>
+          {contract && <button className="contract-menu" aria-controls="workspace-nav" aria-expanded={menu} onClick={() => setMenu(!menu)}>Navigation {menu ? "−" : "+"}</button>}
         </div>
-        <nav className="flex gap-1 overflow-x-auto p-2 md:flex-col" aria-label="Primary">
+        <nav id="workspace-nav" data-open={menu} className="flex gap-1 overflow-x-auto p-2 md:flex-col" aria-label="Primary">
           {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('whitespace-nowrap border-l-2 px-3 py-2 text-sm', isActive ? 'border-cyan bg-ink-800 text-paper' : 'border-transparent text-paper-dim hover:bg-ink-800 hover:text-paper')}>
+            <NavLink onClick={() => setMenu(false)} key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('whitespace-nowrap border-l-2 px-3 py-2 text-sm', isActive ? 'border-cyan bg-ink-800 text-paper' : 'border-transparent text-paper-dim hover:bg-ink-800 hover:text-paper')}>
               {n.label}
             </NavLink>
           ))}

@@ -54,6 +54,10 @@ test('test this sentence → where they diverged → public link → run again, 
   await expect(visitor.getByText('Recorded results')).toBeVisible();
   await expect(visitor.getByText('Replays left')).toBeVisible();
   await expect(visitor.getByText('3', { exact: true }).first()).toBeVisible();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await visitor.getByRole('button', { name: 'Copy evidence for a docs PR' }).click();
+  const markdown = await visitor.evaluate(() => navigator.clipboard.readText());
+  for (const text of [link, '/v1/clients', '/v1/customers', 'first differing request', 'Original: 0/3 passed', 'Replacement: 3/3 passed']) expect(markdown).toContain(text);
   await visitor.screenshot({ path: '.screens/12-public.png', fullPage: true });
   await visitor.getByRole('button', { name: 'Run again' }).click();
   await expect(visitor.getByText('4 of 4 attempts').first()).toBeVisible({ timeout: 60_000 });
@@ -63,7 +67,7 @@ test('test this sentence → where they diverged → public link → run again, 
 
 test('bring your own contract: weather API findings come from the weather contract, then run against the local sandbox', async ({ page }) => {
   await page.goto('/app/contract');
-  await page.getByRole('button', { name: 'Load the weather example' }).click();
+  await page.getByRole('button', { name: 'Load weather example' }).click();
   await page.getByRole('button', { name: 'Find GET operations' }).click();
   await expect(page.getByRole('radio', { name: /GET \/forecast\/\{city\}/ })).toBeChecked();
   await page.screenshot({ path: '.screens/13-contract.png', fullPage: true });
@@ -94,3 +98,53 @@ test('documentation PR check reports a recovery and a regression with the change
   await expect(page.getByText(/acmepay-docs\.md:\d+/).first()).toBeVisible();
   await page.screenshot({ path: '.screens/14-pr-check.png', fullPage: true });
 });
+
+for (const width of [390, 768, 1440]) {
+  test(`contract workspace at ${width}px keeps the inputs, navigation and evidence usable`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto('/app/contract');
+    const create = page.getByRole('button', { name: 'Create project with this contract' });
+    const overview = page.getByRole('complementary', { name: 'Test overview' });
+    await expect(create).toBeDisabled();
+    await expect(page.getByLabel('API name (optional)')).toBeInViewport();
+    if (width < 1000) {
+      await page.getByRole('button', {name:'Navigation'}).click();
+      await expect(page.getByRole('link', {name:'Bring your API'})).toHaveAttribute('aria-current', 'page');
+      await page.getByRole('button', {name:'Navigation'}).click();
+    }
+    await page.getByLabel('OpenAPI file', {exact:true}).fill('invalid: [');
+    await page.getByRole('button', {name:'Find GET operations'}).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    const endpoint = '/' + 'postal'.repeat(36);
+    const filename = 'openapi-' + 'sample'.repeat(25) + '.json';
+    await page.getByLabel('Upload OpenAPI file').setInputFiles({
+      name: filename, mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ openapi:'3.0.3', paths:{ [endpoint]:{get:{responses:{}}} } })),
+    });
+    await page.getByRole('button', {name:'Find GET operations'}).click();
+    await expect(page.getByRole('radio', {name: new RegExp(endpoint)})).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', {name:'Load weather example'}).click();
+    await expect(create).toBeEnabled();
+    if (width === 390) {
+      await expect(overview.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+      await overview.getByRole('button').click();
+      await expect(overview.getByText('Agent sees')).toBeHidden();
+      await overview.getByRole('button').click();
+    }
+    await expect(overview).toContainText('GET /forecast/{city}');
+    await expect(overview).toContainText('3-day forecast for Lisbon');
+    await page.getByRole('button', {name:'Add field'}).click();
+    await page.getByLabel('Answer field 3 name').fill('extra');
+    await page.getByLabel('Answer field 3 path').fill('x'.repeat(180));
+    await expect(overview).toContainText('x'.repeat(180));
+    await page.getByRole('button', {name:'Remove answer field 3'}).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Answer field 3 name')).toHaveCount(0);
+    await page.getByLabel('Example response', {exact:true}).fill(JSON.stringify({ large: 'a'.repeat(50000) }));
+    await expect(overview).toContainText('Valid JSON');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({path: `.screens/contract-${width}.png`});
+  });
+}

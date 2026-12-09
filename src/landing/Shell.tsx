@@ -75,7 +75,7 @@ export function Nav() {
         </nav>
         <div className="lp-nav-r">
           <Link to="/app" className="ox-outline">
-            Open lab
+            Open authoring lab
           </Link>
           <button className="lp-burger" aria-label="Open menu" aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen(true)}>
             <span />
@@ -99,7 +99,7 @@ export function Nav() {
             ))}
           </div>
           <Link to="/app" className="ox-cta" style={{ marginTop: 'auto' }} onClick={() => setOpen(false)}>
-            <span className="main" style={{ flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', height: 44, background: '#0c0c0e', color: '#fff' }}>Open lab</span>
+            <span className="main" style={{ flex: 1, justifyContent: 'center', display: 'inline-flex', alignItems: 'center', height: 44, background: '#0c0c0e', color: '#fff' }}>Open authoring lab</span>
           </Link>
         </div>
       )}
@@ -133,18 +133,14 @@ export function Hero({ live }: { live: string | null }) {
           WindTunnel gives six model families the same API documentation and the same integration tasks, makes them call a real sandbox, and checks every request against the API contract. You see exactly which sentence of your docs sent an agent the wrong way, fix it, and re-run the identical experiment.
         </p>
         <div className="ox-cta" data-reveal style={{ ['--i' as string]: 2 }}>
-          <Link to="/app/ingest" className="main">
-            Stress-test your documentation
-          </Link>
-          <Link to="/app/ingest" className="go" aria-label="Stress-test your documentation (arrow)" tabIndex={-1}>
-            <Arrow />
-          </Link>
+          <a href="https://windtunnel-ax.netlify.app/x/h2rA0jiS7JU8W0mVydItScJN" className="main">See the six comparisons <Arrow /></a>
+          <Link to="/try" className="ox-outline">Try your own edit</Link>
         </div>
         <blockquote className="ox-quote" data-reveal style={{ ['--i' as string]: 3, marginInline: 'auto' }}>
-          This API call failed. Change one sentence in the docs and see whether two coding agents can complete the same task.
+          Both models passed on both versions. Correcting the customer endpoint cut three requests to two in all six comparisons.
         </blockquote>
         <div className="ox-meta" data-reveal style={{ ['--i' as string]: 4 }}>
-          <Link to="/app">Open the demo project</Link>
+          <Link to="/app">Open authoring lab</Link>
           <button className="lp-chip" onClick={copy} aria-label={`Copy command ${GITHUB_CMD}`}>
             <span>
               $ <b>{GITHUB_CMD}</b>

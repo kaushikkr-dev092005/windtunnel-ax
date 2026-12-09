@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Heatmap, HeatmapLegend } from '../components/Heatmap';
 import { ErrorBox, ModeBadge, Panel, Stat } from '../components/ui';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, getToken } from '../lib/api';
 import { pct } from '../lib/format';
 import { useApi } from '../lib/hooks';
 import type { HeatmapResponse, RunLabel, WorkspaceSummary } from '../lib/types';
@@ -260,7 +260,7 @@ function Recording() {
 }
 function ExampleReport({ dash }: { dash: Dash | null }) {
   const demo = dash?.workspaces.find((w) => w.is_demo && w.latest_run_id);
-  const heat = useApi<HeatmapResponse>(demo?.latest_run_id ? `/api/runs/${demo.latest_run_id}/heatmap?rows=scenario` : null, { anonymous: true });
+  const heat = useApi<HeatmapResponse>(demo?.latest_run_id ? `/api/runs/${demo.latest_run_id}/heatmap?rows=scenario` : null);
   const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
@@ -349,7 +349,7 @@ function Features({ dash }: { dash: Dash | null }) {
         <div className="lp-frame lp-inset" style={{ paddingBottom: 56 }} data-reveal>
           <div className="space-y-6">
             <Recording />
-            <ExampleReport dash={dash} />
+            {dash && <ExampleReport dash={dash} />}
           </div>
         </div>
       </div>
@@ -411,7 +411,7 @@ function FinalCta() {
               <span className="sq" aria-hidden /> Stress-test your documentation <span className="arr" aria-hidden>→</span>
             </Link>
             <Link to="/app" className="lp-textlink" style={{ borderBottomColor: 'rgba(14,14,14,.6)' }}>
-              Open the demo project <span className="arr" aria-hidden>↗</span>
+              Open authoring lab <span className="arr" aria-hidden>↗</span>
             </Link>
           </div>
         </div>
@@ -433,7 +433,7 @@ function Footer() {
           </div>
           <div>
             <h4>Product</h4>
-            <Link to="/app">Open lab</Link>
+            <Link to="/app">Open authoring lab</Link>
             <Link to="/app/ingest">Ingest docs</Link>
             <Link to="/app/contract">Bring your API</Link>
             <Link to="/app/settings">Settings</Link>
@@ -452,7 +452,7 @@ function Footer() {
 export function Landing() {
   const root = useRef<HTMLDivElement>(null);
   useReveal(root);
-  const dash = useApi<Dash>('/api/dashboard', { anonymous: true });
+  const dash = useApi<Dash>(import.meta.env.DEV || getToken() ? '/api/dashboard' : null);
   const demo = dash.data?.workspaces.find((w) => w.is_demo && w.latest_aggregates);
   const agg = demo?.latest_aggregates;
   const live = agg ? `Latest demo run · ${agg.passed} of ${agg.attempted} tasks completed · ${demo?.latest_label ?? ''}` : null;

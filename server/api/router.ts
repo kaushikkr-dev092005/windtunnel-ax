@@ -470,8 +470,8 @@ const routes: Route[] = [
   },
   {
     method: 'GET',
-    re: /^\/api\/demo\/weather$/,
-    handler: () => json({ name: 'Skyline Weather API (DEMO)', spec: WEATHER_SPEC, docs: WEATHER_DOCS, docsName: 'skyline-weather-docs.md', exampleResponse: JSON.stringify(WEATHER_EXAMPLE_RESPONSE, null, 2), task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, simInputs: WEATHER_SIM_INPUTS, operation: 'GET /forecast/{city}' }),
+    re: /^\/api\/(?:public\/)?demo\/weather$/,
+    handler: () => json({ operations: listGetOperations(parseSpec(WEATHER_SPEC)), examplePaths: leafPaths(WEATHER_EXAMPLE_RESPONSE), name: 'Skyline Weather API (DEMO)', spec: WEATHER_SPEC, docs: WEATHER_DOCS, docsName: 'skyline-weather-docs.md', exampleResponse: JSON.stringify(WEATHER_EXAMPLE_RESPONSE, null, 2), task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, simInputs: WEATHER_SIM_INPUTS, operation: 'GET /forecast/{city}' }),
   },
   {
     method: 'POST',

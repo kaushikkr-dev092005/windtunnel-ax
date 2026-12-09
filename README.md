@@ -4,6 +4,8 @@
 
 Claude Haiku 4.5 and GPT-4.1 mini each retrieved the customer in **3/3 attempts on both versions**. Correcting the endpoint reduced sandbox requests from **three to two in every matched pair**. All six pairs were evaluated. The public report opens on the edit and first differing request, with no sign-in or inference required.
 
+[Postal lookup case study](public/case-studies/postal-lookup.html) · [Recorded local results](public/case-studies/postal-lookup-recording.json). The simulated agent made zero requests on either version. The case study includes the original Zippopotam.us passage, the proposed clarification, and the pending maintainer decision.
+
 Adversarial documentation testing for AI coding agents. Six model families receive the same API documentation snapshot and the same integration tasks, make real requests against a deterministic API sandbox, and a deterministic evaluator checks every request against the API contract. Failures are classified, linked to documentation evidence, repaired in a versioned editor, and re-run on identical scenarios.
 
 ## What is real and what is not

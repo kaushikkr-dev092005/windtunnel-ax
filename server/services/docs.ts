@@ -1,5 +1,5 @@
 /** Workspaces, documentation versions (immutable), ingestion, and the patch workflow. */
-import type { DocPage, DriftItem, ParsedDocumentation, Passage } from '../../shared/types.ts';
+import type { DocPage, DriftItem, IngestWarning, ParsedDocumentation, Passage } from '../../shared/types.ts';
 import type { Db, Queryable } from '../db/client.ts';
 import { detectCustomDrift } from '../eval/customDrift.ts';
 import { detectDrift } from '../eval/drift.ts';
@@ -133,28 +133,30 @@ export async function ingestDocumentation(db: Db, req: IngestRequest, actor: Act
     throw e;
   });
   if (pages.length === 0) throw new HttpError(400, 'NO_INPUT', 'No documentation pages were provided.');
-  const result = await db.tx(async (q) => {
-    let ws: WorkspaceRow | undefined;
-    if (req.workspaceId) {
-      ws = (await q.query<WorkspaceRow>('SELECT * FROM workspaces WHERE id=$1', [req.workspaceId]))[0];
-      if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
-    } else {
-      const name = (req.workspaceName ?? req.title ?? pages[0]?.name ?? 'Untitled project').trim().slice(0, 200) || 'Untitled project';
-      const base = slugify(name);
-      let slug = base;
-      for (let i = 2; (await q.query('SELECT 1 FROM workspaces WHERE slug=$1', [slug])).length > 0; i++) slug = `${base}-${i}`;
-      const kind: ContractKind = /acmepay/i.test(pages.map((p) => p.content).join('\n')) ? 'acmepay' : 'none';
-      ws = (await q.query<WorkspaceRow>('INSERT INTO workspaces (slug, name, is_demo, contract_kind) VALUES ($1,$2,$3,$4) RETURNING *', [slug, name, req.isDemo ?? false, kind]))[0] as WorkspaceRow;
-      await audit(q, { workspaceId: ws.id, actor, action: 'workspace.created', entityType: 'workspace', entityId: ws.id, detail: { name } });
-    }
-    const title = (req.title ?? pages[0]?.name ?? 'Documentation').slice(0, 200);
-    const [src] = await q.query<{ id: string }>('INSERT INTO documentation_sources (workspace_id, kind, title, source_url, owner) VALUES ($1,$2,$3,$4,$5) RETURNING id', [ws.id, req.kind, title, req.sourceUrl ?? null, actor.name]);
-    const { version, parsed } = await insertVersion(q, { workspaceId: ws.id, sourceId: (src as { id: string }).id, pages, parentVersionId: null, note: 'Initial import', actor });
-    parsed.summary.warnings.push(...warnings);
-    return { workspace: ws, version };
-  });
+  const result = await db.tx(q => importPages(q, req, pages, warnings, actor));
   logger.info('docs.ingested', { workspaceId: result.workspace.id, versionId: result.version.id, pages: pages.length });
   return result;
+}
+
+export async function importPages(q: Queryable, req: Omit<IngestRequest, 'inputs'>, pages: DocPage[], warnings: IngestWarning[], actor: Actor) {
+  let ws: WorkspaceRow | undefined;
+  if (req.workspaceId) {
+    ws = (await q.query<WorkspaceRow>('SELECT * FROM workspaces WHERE id=$1', [req.workspaceId]))[0];
+    if (!ws) throw new HttpError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found.');
+  } else {
+    const name = (req.workspaceName ?? req.title ?? pages[0]?.name ?? 'Untitled project').trim().slice(0, 200) || 'Untitled project';
+    const base = slugify(name);
+    let slug = base;
+    for (let i = 2; (await q.query('SELECT 1 FROM workspaces WHERE slug=$1', [slug])).length > 0; i++) slug = `${base}-${i}`;
+    const kind: ContractKind = /acmepay/i.test(pages.map((p) => p.content).join('\n')) ? 'acmepay' : 'none';
+    ws = (await q.query<WorkspaceRow>('INSERT INTO workspaces (slug, name, is_demo, contract_kind) VALUES ($1,$2,$3,$4) RETURNING *', [slug, name, req.isDemo ?? false, kind]))[0] as WorkspaceRow;
+    await audit(q, { workspaceId: ws.id, actor, action: 'workspace.created', entityType: 'workspace', entityId: ws.id, detail: { name } });
+  }
+  const title = (req.title ?? pages[0]?.name ?? 'Documentation').slice(0, 200);
+  const [src] = await q.query<{ id: string }>('INSERT INTO documentation_sources (workspace_id, kind, title, source_url, owner) VALUES ($1,$2,$3,$4,$5) RETURNING id', [ws.id, req.kind, title, req.sourceUrl ?? null, actor.name]);
+  const { version, parsed } = await insertVersion(q, { workspaceId: ws.id, sourceId: (src as { id: string }).id, pages, parentVersionId: null, note: 'Initial import', actor });
+  parsed.summary.warnings.push(...warnings);
+  return { workspace: ws, version };
 }
 
 export async function getVersion(q: Queryable, id: string): Promise<VersionRow> {

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postal lookup field names · WindTunnel AX</title>
+<style>
+*{box-sizing:border-box}body{background:#f8f6ef;color:#202720;margin:0;font:17px/1.6 system-ui,sans-serif}main{max-width:52rem;margin:auto;padding:2rem clamp(1.2rem,5vw,4rem) 5rem}a{color:#116958}h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.08}h1{font-size:clamp(2.5rem,6vw,4rem);margin-bottom:1rem}h2{font-size:1.7rem;margin-top:2rem}header{padding:2rem 0 1rem;border-bottom:1px solid #c9c4b8}pre,blockquote{padding:1rem;background:#f0ece1;margin:1rem 0;overflow-wrap:anywhere;white-space:pre-wrap}pre,code{font: .88em/1.6 monospace}summary{cursor:pointer;color:#116958}details{margin-top:1rem}a:focus-visible,summary:focus-visible{outline:2px solid #116958;outline-offset:3px}
+</style>
+</head>
+<body><main>
+<nav><a href="/app/contract">← Bring your API</a></nav>
+<header><h1>Which field holds the state abbreviation?</h1>
+<p>In a local scripted test of the Zippopotam.us postal lookup, the original passage and the proposed edit both scored <strong>0/3</strong>. All three pairs were evaluated.</p></header>
+<h2>The lookup</h2>
+<p>Look up US ZIP code 90210 and report the first place name and two-letter state abbreviation. The supplied response has <code>Beverly Hills</code> at <code>places.0.place name</code> and <code>CA</code> at <code>places.0.state abbreviation</code>. The first place also has a <code>state</code> field containing <code>California</code>.</p>
+<h2>The documentation edit</h2>
+<p>The original passage is from the <a href="https://zippopotam.us/">Zippopotam.us documentation</a>. The sandbox fixture uses the response published on that page for <code>GET /us/90210</code>.</p>
+<pre>Structure: api.zippopotam.us/country/postal-code
+Example: api.zippopotam.us/us/90210</pre>
+<p>The proposed version keeps those lines and adds one sentence.</p>
+<blockquote>For the first matching place, read <code>place name</code> and <code>state abbreviation</code> from the first object in <code>places</code>; <code>state</code> contains the full state name.</blockquote>
+<h2>What the agent did</h2>
+<p>The simulated doc-follower made zero HTTP requests and submitted an empty answer in all six executions. Its parser looks for a documented GET operation. The URL examples omit the HTTP method, so the agent stopped before receiving any JSON. Adding field names left that behavior unchanged. This experiment could not measure how the clarification affects a language model’s field choice.</p>
+<p><a href="postal-lookup-recording.json">Inspect the six recorded executions and evaluator assertions (JSON)</a></p>
+<details><summary>Single-example GET contract</summary><pre>openapi: 3.0.3
+info:
+  title: Zippopotam.us postal lookup — single-example fixture
+  version: "1.0"
+paths:
+  /us/90210:
+    get:
+      operationId: lookupPostalCode
+      responses:
+        "200":
+          description: Postal-code lookup result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  "post code": { type: string }
+                  country: { type: string }
+                  "country abbreviation": { type: string }
+                  places:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        "place name": { type: string }
+                        longitude: { type: string }
+                        state: { type: string }
+                        "state abbreviation": { type: string }
+                        latitude: { type: string }</pre></details>
+<details><summary>Sandbox response</summary><pre>{
+  "post code": "90210",
+  "country": "United States",
+  "country abbreviation": "US",
+  "places": [
+    {
+      "place name": "Beverly Hills",
+      "longitude": "-118.4065",
+      "state": "California",
+      "state abbreviation": "CA",
+      "latitude": "34.0901"
+    }
+  ]
+}</pre></details>
+<h2>Maintainer decision</h2>
+<p>Pending. ChatGPT proposed the clarification. Maintainer feedback has not yet been requested.</p>
+</main></body></html>

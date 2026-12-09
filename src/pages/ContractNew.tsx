@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, ErrorBox, Field, PageHeader, Panel, Tag, cx, inputCls } from '../components/ui';
+import { Button, ErrorBox, Field, Panel, Tag, cx, inputCls } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import type { DriftItem, IngestSummary } from '../lib/types';
 
@@ -19,6 +19,8 @@ interface Created {
   scenario: { title: string; expected: Record<string, unknown> };
 }
 interface Demo {
+  operations: Operation[];
+  examplePaths: string[];
   name: string;
   spec: string;
   docs: string;
@@ -48,18 +50,30 @@ export function ContractNew() {
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
 
+  const upload = useRef<HTMLInputElement>(null);
   const loadDemo = async () => {
-    const d = await api<Demo>('/api/demo/weather');
-    setName(d.name);
-    setSpec(d.spec);
-    setDocs(d.docs);
-    setExample(d.exampleResponse);
-    setTask(d.task);
-    setFields(d.answerFields);
-    setSim(JSON.stringify(d.simInputs));
-    setCreated(null);
-    setOps(null);
-    setOperation(d.operation);
+    setBusy('demo');
+    setError(null);
+    try {
+      const d = await api<Demo>('/api/public/demo/weather', { anonymous: true });
+      setName(d.name);
+      setSpec(d.spec);
+      setDocs(d.docs);
+      setExample(d.exampleResponse);
+      setTask(d.task);
+      setFields(d.answerFields);
+      setSim(JSON.stringify(d.simInputs));
+      setCreated(null);
+      setOps(d.operations);
+      setPaths(d.examplePaths);
+      setOperation(d.operation);
+      setOverviewOpen(true);
+      if (upload.current) upload.current.value = '';
+    } catch (e) {
+      setError(e as Error);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const inspect = async () => {
@@ -107,28 +121,63 @@ export function ContractNew() {
   };
 
   const op = ops?.find((o) => o.key === operation);
-  const ready = ops && op && docs.trim().length >= 10 && example.trim() && task.trim().length >= 10 && fields.some((f) => f.key && f.path);
+  const validJson = useMemo(() => {
+    try { JSON.parse(example); return true; } catch { return false; }
+  }, [example]);
+  const mapped = fields.filter(f => f.key.trim() && f.path.trim());
+  const missing = !spec.trim() ? 'Paste or upload an OpenAPI contract.' : !op ? 'Find and select a GET operation.' :
+    docs.trim().length < 10 ? 'Add at least 10 characters of documentation.' : !validJson ? 'Enter a valid JSON sandbox response.' :
+    task.trim().length < 10 ? 'Describe the task in at least 10 characters.' : !mapped.length ? 'Add an answer name and its response path.' : '';
+  const [overviewOpen, setOverviewOpen] = useState(false);
 
   return (
     <>
-      <PageHeader eyebrow="Bring your own API contract" title="Test documentation for your API">
-        <Button onClick={() => void loadDemo()}>Load the weather example</Button>
-      </PageHeader>
-      <p className="-mt-3 mb-6 max-w-3xl text-sm text-paper-dim">
-        Provide a small OpenAPI file and a documentation snippet. Pick one GET operation, give an example response, and define the task. Agents then run against a local sandbox that checks their path, parameters and headers against <i>your</i> contract. The OpenAPI file is the ground truth and is never shown to agents.
-      </p>
+      <header className="contract-hero">
+        <div>
+          <h1>Stress-test your <em>API docs.</em></h1>
+          <p>Give agents your documentation, then check their requests and answers against your API contract.</p>
+          <Button className="contract-example" disabled={busy !== null} onClick={loadDemo}>{busy === 'demo' ? 'Loading example…' : 'Load weather example'} <span aria-hidden>↗</span></Button>
+        </div>
+        <svg className="contract-art" aria-hidden="true" viewBox="0 0 270 170">
+          <defs><linearGradient id="tile" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stopColor="#ffc876"/><stop offset="1" stopColor="#e9902c"/></linearGradient></defs>
+          {[2,3,4,5,6,5,4,3,2].map((height, col) => Array.from({length: height}, (_, row) => (
+            <rect key={col+'-'+row} x={10+col*27} y={159-(row+1)*25} width="26.5" height="24.5" rx="1.8"
+              fill={col >= 3 && row < col-2 ? 'url(#tile)' : 'none'} stroke={col >= 3 && row < col-2 ? '#c88c43' : '#ad9d87'} strokeWidth=".7" />
+          )))}
+        </svg>
+      </header>
       {error && <div className="mb-4"><ErrorBox error={error} /></div>}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
-          <Panel title="1 · OpenAPI file (the contract)">
+      <div className="contract-layout">
+        <aside className="test-overview" aria-label="Test overview">
+          <h2>Test overview</h2>
+          <button type="button" className="overview-toggle" aria-expanded={overviewOpen} aria-controls="overview-body" onClick={() => setOverviewOpen(!overviewOpen)}>Test overview <span aria-hidden>{overviewOpen ? '−' : '+'}</span></button>
+          <div id="overview-body" data-open={overviewOpen}>
+            <h3>Agent sees</h3>
+            <dl>
+              <dt>Documentation</dt><dd>{docs.trim() ? `${docs.trim().length} characters${docs.trim().length < 10 ? ' · minimum 10' : ''}` : 'No passage yet'}</dd>
+              <dt>Task</dt><dd>{task.trim() || 'No task yet'}</dd>
+            </dl>
+            <h3>Used to check the run</h3>
+            <dl>
+              <dt>API contract</dt><dd>{!spec.trim() ? 'No contract yet' : op ? name.trim() || 'OpenAPI contract inspected' : 'Awaiting operation selection'}</dd>
+              <dt>GET operation</dt><dd><code>{op?.key ?? 'None selected'}</code></dd>
+              <dt>Sandbox response</dt><dd>{!example.trim() ? 'No response yet' : validJson ? 'Valid JSON' : 'Invalid JSON'}</dd>
+              <dt>Expected answer fields</dt><dd>{mapped.length ? mapped.map((f,i) => <code key={i}>{f.key} → {f.path}</code>) : 'No mappings yet'}</dd>
+            </dl>
+          </div>
+        </aside>
+        <fieldset className="contract-form" disabled={busy !== null}>
+          <Panel title="API contract">
             <Field label="API name (optional)"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} /></Field>
             <div className="mt-3">
-              <Field label="OpenAPI JSON or YAML" hint="Up to 1 MB. One GET operation is selected next.">
-                <textarea className={cx(inputCls, 'h-56 font-mono text-xs')} value={spec} onChange={(e) => { setSpec(e.target.value); setOps(null); }} spellCheck={false} aria-label="OpenAPI file" />
+              <Field label="OpenAPI JSON or YAML" hint="Paste JSON or YAML, or upload a file up to 1 MB.">
+                <textarea className={cx(inputCls, 'h-56 font-mono text-xs')} value={spec} onChange={(e) => { setSpec(e.target.value); setOps(null); setPaths([]); if (upload.current) upload.current.value = ''; }} spellCheck={false} aria-label="OpenAPI file" />
               </Field>
             </div>
-            <input type="file" accept=".json,.yaml,.yml" aria-label="Upload OpenAPI file" className="mt-2 text-xs text-paper-dim" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setSpec(await f.text()); setOps(null); } }} />
+            <input ref={upload} type="file" accept=".json,.yaml,.yml" aria-label="Upload OpenAPI file" className="mt-2 text-xs text-paper-dim" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return;
+              if (f.size > 1_000_000) { setError(new Error('Choose an OpenAPI file of 1 MB or less.')); e.target.value = ''; return; }
+              try { setSpec(await f.text()); setOps(null); setPaths([]); setError(null); } catch { setError(new Error('Could not read this file.')); } }} />
             <div className="mt-3"><Button onClick={inspect} disabled={!spec.trim() || busy !== null}>{busy === 'inspect' ? 'Reading…' : 'Find GET operations'}</Button></div>
             {ops && (
               <div className="mt-4">
@@ -153,29 +202,27 @@ export function ContractNew() {
               </div>
             )}
           </Panel>
-          <Panel title="2 · Documentation snippet (what agents read)">
-            <Field label="Markdown or llms.txt text" hint="This is the evidence source. It may be wrong; finding out is the point.">
+          <Panel title="Documentation agents read">
+            <Field label="Markdown or llms.txt text" hint="Agents use this passage to decide which requests to make.">
               <textarea className={cx(inputCls, 'h-56 font-mono text-xs')} value={docs} onChange={(e) => setDocs(e.target.value)} spellCheck={false} aria-label="Documentation snippet" />
             </Field>
           </Panel>
-        </div>
 
-        <div className="space-y-6">
-          <Panel title="3 · Example response">
+          <Panel title="Sandbox response">
             <Field label="JSON the sandbox returns for a valid request" hint="The sandbox replays this exactly. Answers are checked against values inside it.">
               <textarea className={cx(inputCls, 'h-44 font-mono text-xs')} value={example} onChange={(e) => setExample(e.target.value)} onBlur={() => example.trim() && spec.trim() && void refreshPaths()} spellCheck={false} aria-label="Example response" />
             </Field>
           </Panel>
-          <Panel title="4 · Task and expected answer">
+          <Panel title="Task and expected answer">
             <Field label="Task (given verbatim to every agent)">
               <textarea className={cx(inputCls, 'h-24')} value={task} onChange={(e) => setTask(e.target.value)} aria-label="Task" />
             </Field>
             <div className="mt-4 mb-1 font-mono text-[11px] uppercase tracking-[0.12em] text-mute">Answer fields (value path inside the example response)</div>
             {fields.map((f, i) => (
-              <div key={i} className="mb-2 grid grid-cols-[1fr_1.4fr_auto] gap-2">
+              <div key={i} className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-2">
                 <input className={inputCls} placeholder="name" aria-label={`Answer field ${i + 1} name`} value={f.key} onChange={(e) => setFields(fields.map((x, k) => (k === i ? { ...x, key: e.target.value } : x)))} />
-                <input className={inputCls} list="paths" placeholder="current.temp" aria-label={`Answer field ${i + 1} path`} value={f.path} onChange={(e) => setFields(fields.map((x, k) => (k === i ? { ...x, path: e.target.value } : x)))} />
-                <Button small onClick={() => setFields(fields.length > 1 ? fields.filter((_, k) => k !== i) : fields)} aria-label={`Remove answer field ${i + 1}`}>×</Button>
+                <input className={cx(inputCls, "font-mono")} list="paths" placeholder="current.temp" aria-label={`Answer field ${i + 1} path`} value={f.path} onChange={(e) => setFields(fields.map((x, k) => (k === i ? { ...x, path: e.target.value } : x)))} />
+                <Button small disabled={fields.length === 1} onClick={() => setFields(fields.filter((_, k) => k !== i))} aria-label={`Remove answer field ${i + 1}`}>×</Button>
               </div>
             ))}
             <datalist id="paths">{paths.map((p) => <option key={p} value={p} />)}</datalist>
@@ -186,9 +233,12 @@ export function ContractNew() {
               </Field>
             </div>
           </Panel>
-          <Button variant="primary" className="w-full" disabled={!ready || busy !== null} onClick={create}>{busy === 'create' ? 'Creating…' : 'Create project with this contract'}</Button>
-        </div>
+          <p id="create-guidance" className="create-guidance">{missing}</p>
+          <Button variant="primary" className="w-full" disabled={!!missing || busy !== null} aria-describedby="create-guidance" onClick={create}>{busy === 'create' ? 'Creating…' : 'Create project with this contract'}</Button>
+        </fieldset>
       </div>
+
+      <p className="contract-case"><a href="/case-studies/postal-lookup.html">Read the Zippopotam.us postal lookup case study ↗</a></p>
 
       {created && (
         <div className="mt-8" role="status">

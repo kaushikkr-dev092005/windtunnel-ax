@@ -1777,3 +1777,6 @@
 }
 
 .lp a.wf-btn { color: #fff !important; }
+
+.ox-hero .ox-cta { flex-wrap:wrap; justify-content:center; gap:8px; }
+.ox-hero .ox-cta .main { gap:10px; }

@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import type { Db, Queryable } from '../db/client.ts';
 import { ACMEPAY_DOC_PAGE } from '../sample/acmepay-docs.ts';
 import { HttpError } from '../util.ts';
-import { ingestDocumentation, type Actor } from './docs.ts';
+import { importPages, type Actor } from './docs.ts';
 import { createExperiment, getExperimentRow, type CreateExperimentInput } from './experiments.ts';
 
 export const TRIAL_ACTOR: Actor = { name: 'visitor' };
@@ -45,12 +45,16 @@ export async function purgeExpiredTrials(db: Db): Promise<number> {
 
 export async function createTrial(db: Db): Promise<{ token: string; expiresAt: string }> {
   await purgeExpiredTrials(db).catch(() => 0);
-  const [used] = await db.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM workspaces WHERE trial_token IS NOT NULL AND created_at > now() - interval '1 day'");
-  if ((used?.n ?? 0) >= dailyTrialCap()) throw new HttpError(429, 'DAILY_TRIAL_LIMIT', 'The daily limit for free trials has been reached. Try again tomorrow, or read the recorded experiment.');
-  const { workspace } = await ingestDocumentation(db, { workspaceName: 'Visitor copy (SIMULATED)', title: 'AcmePay Sandbox API docs (visitor copy)', kind: 'sample', isDemo: true, inputs: [{ kind: 'file', name: ACMEPAY_DOC_PAGE.name, content: ACMEPAY_DOC_PAGE.content }] }, TRIAL_ACTOR);
-  const token = randomBytes(18).toString('base64url');
-  const [row] = await db.query<{ trial_expires_at: string }>(`UPDATE workspaces SET trial_token=$2, trial_expires_at = now() + interval '${TRIAL_HOURS} hours' WHERE id=$1 RETURNING trial_expires_at`, [workspace.id, token]);
-  return { token, expiresAt: String(row?.trial_expires_at) };
+  return db.tx(async q => {
+    // Serialize quota checks across function instances until the workspace and its expiry commit.
+    await q.query("SELECT pg_advisory_xact_lock(hashtext('windtunnel.trial.creation'))");
+    const [used] = await q.query<{ n: number }>("SELECT COUNT(*)::int AS n FROM workspaces WHERE trial_token IS NOT NULL AND created_at > now() - interval '1 day'");
+    if ((used?.n ?? 0) >= dailyTrialCap()) throw new HttpError(429, 'DAILY_TRIAL_LIMIT', 'The daily limit for free trials has been reached. Try again tomorrow, or read the recorded experiment.');
+    const { workspace } = await importPages(q, { workspaceName: 'Visitor copy (SIMULATED)', title: 'AcmePay Sandbox API docs (visitor copy)', kind: 'sample', isDemo: true }, [ACMEPAY_DOC_PAGE], [], TRIAL_ACTOR);
+    const token = randomBytes(18).toString('base64url');
+    const [row] = await q.query<{ trial_expires_at: string }>(`UPDATE workspaces SET trial_token=$2, trial_expires_at = now() + interval '${TRIAL_HOURS} hours' WHERE id=$1 RETURNING trial_expires_at`, [workspace.id, token]);
+    return { token, expiresAt: String(row?.trial_expires_at) };
+  });
 }
 
 export async function getTrialWorkspace(q: Queryable, token: string): Promise<TrialRow> {

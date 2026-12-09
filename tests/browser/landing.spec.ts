@@ -82,12 +82,15 @@ test('landing: keyboard users get a skip link and visible focus', async ({ page 
   expect(outline).not.toBe('none');
 });
 
-test('landing: every primary call to action points where the old page did', async ({ page }) => {
+test('landing: the hero leads with the recorded comparisons and the free trial', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Stress-test your documentation' }).first()).toHaveAttribute('href', '/app/ingest');
-  await expect(page.getByRole('link', { name: 'Open the demo project' }).first()).toHaveAttribute('href', '/app');
-  await expect(page.getByRole('link', { name: /Bring your own API/ }).first()).toHaveAttribute('href', '/app/contract');
-  await expect(page.getByRole('link', { name: 'Open lab' }).first()).toHaveAttribute('href', '/app');
+  const links = page.locator('.ox-hero').getByRole('link');
+  await expect(links.nth(0)).toHaveAccessibleName('See the six comparisons');
+  await expect(links.nth(0)).toHaveAttribute('href', 'https://windtunnel-ax.netlify.app/x/h2rA0jiS7JU8W0mVydItScJN');
+  await expect(links.nth(1)).toHaveAccessibleName('Try your own edit');
+  await expect(links.nth(1)).toHaveAttribute('href', '/try');
+  await expect(links.nth(2)).toHaveAccessibleName('Open authoring lab');
+  await expect(links.nth(2)).toHaveAttribute('href', '/app');
 });
 
 test('landing: copy button puts the command on the clipboard', async ({ page, context }) => {
