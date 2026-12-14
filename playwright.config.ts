@@ -10,6 +10,7 @@ export default defineConfig({
   use: {
     baseURL: process.env.WT_BASE_URL ?? 'http://localhost:5173',
     viewport: { width: 1440, height: 900 },
+    actionTimeout: 30_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },

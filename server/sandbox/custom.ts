@@ -8,7 +8,8 @@
  */
 import YAML from 'yaml';
 import type { Violation } from '../../shared/types.ts';
-import { HttpError } from '../util.ts';
+import type { ReadRecord, StateJournal } from '../../shared/verification.ts';
+import { hashObject, HttpError, seededRandom } from '../util.ts';
 import type { SandboxRequest, SandboxResponse } from './acmepay.ts';
 import type { ScenarioDef } from './scenarios.ts';
 import type { Sandbox } from './index.ts';
@@ -46,7 +47,122 @@ export interface CustomContract {
   answerFields: AnswerField[];
   /** Values the SIMULATED scripted agent uses for parameters (optional). Live models read the task text instead. */
   simInputs?: Record<string, string>;
+  /**
+   * Author-reviewed task intent: which request actually satisfies the task. Kept separate from `simInputs` (the
+   * scripted agent's hints) and never shown to agents. Projects created before this existed have none, and their
+   * results are reported as unverifiable rather than verified.
+   */
+  intent?: TaskIntent;
+  /** Deterministic response fixtures keyed by validated request inputs. Without it, every valid request receives `exampleResponse`. */
+  fixtures?: FixtureSet;
 }
+
+export interface IntentValue {
+  equals: string;
+  /** Other spellings that identify the same entity (compared case-insensitively when `caseInsensitive`). */
+  aliases?: string[];
+  caseInsensitive?: boolean;
+  /** When the request omits the parameter, the API's documented default is used. If it equals `equals`, omission is acceptable. */
+  acceptDefault?: boolean;
+}
+
+export interface TaskIntent {
+  version: number;
+  path: Record<string, IntentValue>;
+  query: Record<string, IntentValue>;
+  /** May the agent make other (read-only) requests before the task-correct one? */
+  allowExploratoryReads: boolean;
+}
+
+export interface FixtureSet {
+  version: string;
+  /** `table`: explicit entries. `skyline-weather-v1`: the weather demo's seeded generator. */
+  generator: 'table' | 'skyline-weather-v1';
+  /** Request inputs the response depends on (path and query parameter names). */
+  keys: string[];
+  /** Server-side defaults for optional parameters, applied before lookup. */
+  defaults?: Record<string, string>;
+  entries?: { match: Record<string, string>; response: unknown }[];
+}
+
+/** A hidden world for a custom contract: the generator seed. `example` reproduces the original example response. */
+export interface CustomWorld {
+  id: string;
+  seed: string;
+}
+
+export const WEATHER_GENERATOR_VERSION = 'skyline-weather-v1';
+
+const WEATHER_BASE: Record<string, { temp: number; condition: string; highs: number[]; lows: number[] }> = {
+  Lisbon: { temp: 18.5, condition: 'cloudy', highs: [21, 19, 22, 20, 23], lows: [14, 13, 15, 14, 16] },
+  Paris: { temp: 12, condition: 'rain', highs: [14, 15, 13, 16, 17], lows: [8, 9, 7, 10, 11] },
+  Oslo: { temp: 3.5, condition: 'snow', highs: [4, 2, 5, 3, 6], lows: [-3, -4, -1, -2, 0] },
+  Cairo: { temp: 27, condition: 'sunny', highs: [31, 32, 30, 33, 31], lows: [19, 20, 18, 21, 20] },
+};
+
+/** Per-world city table. The `example` world is the published example; other seeds move every temperature. */
+export function weatherWorld(seed: string): typeof WEATHER_BASE {
+  if (seed === 'example') return WEATHER_BASE;
+  return Object.fromEntries(
+    Object.entries(WEATHER_BASE).map(([city, w]) => {
+      const rnd = seededRandom(`weather:${seed}:${city}`);
+      const d = Math.round((rnd() * 16 - 8) * 2) / 2 || 1.5;
+      const highs = w.highs.map((h) => Math.round(h + d + (rnd() * 2 - 1)));
+      return [city, { temp: Math.round((w.temp + d) * 2) / 2, condition: w.condition, highs, lows: highs.map((h, i) => h - 5 - (i % 3)) }];
+    }),
+  );
+}
+
+const toF = (c: number): number => Math.round((c * 9) / 5 * 10 + 320) / 10;
+
+function weatherResponse(world: typeof WEATHER_BASE, inputs: Record<string, string>): unknown | null {
+  const key = Object.keys(world).find((c) => c.toLowerCase() === String(inputs.city ?? '').trim().toLowerCase());
+  if (!key) return null;
+  const w = world[key] as (typeof WEATHER_BASE)[string];
+  const units = inputs.units === 'imperial' ? 'imperial' : 'metric';
+  const conv = (c: number) => (units === 'imperial' ? toF(c) : c);
+  const days = Math.max(1, Math.min(5, Number(inputs.days ?? 5) || 5));
+  return {
+    city: key,
+    units,
+    current: { temp: conv(w.temp), condition: w.condition },
+    forecast: w.highs.slice(0, days).map((h, i) => ({ day: `2026-03-0${i + 1}`, high: conv(h), low: conv(w.lows[i] as number) })),
+  };
+}
+
+/** Resolves the fixture for validated inputs. `null` = an explicit fixture gap (never a silent fallback to the example). */
+export function fixtureFor(c: CustomContract, inputs: Record<string, string>, world: CustomWorld): { response: unknown } | null {
+  const f = c.fixtures;
+  if (!f) return { response: c.exampleResponse };
+  const eff = { ...(f.defaults ?? {}), ...inputs };
+  if (f.generator === 'skyline-weather-v1') {
+    const r = weatherResponse(weatherWorld(world.seed), eff);
+    return r ? { response: r } : null;
+  }
+  const hit = (f.entries ?? []).find((e) => f.keys.every((k) => String(e.match[k] ?? '') === String(eff[k] ?? '')));
+  return hit ? { response: world.seed === 'example' ? hit.response : perturbNumbers(hit.response, `${world.seed}:${f.keys.map((k) => eff[k]).join('|')}`) } : null;
+}
+
+/** Table fixtures in a non-default world: every numeric leaf moves by a seeded amount, so copied answers stop matching. */
+function perturbNumbers(v: unknown, seed: string, path = ''): unknown {
+  if (typeof v === 'number') {
+    const r = seededRandom(`${seed}:${path}`)();
+    const delta = Math.round((r * 10 - 5) * 10) / 10 || 1;
+    return Number.isInteger(v) ? v + Math.round(delta) || v + 1 : Math.round((v + delta) * 10) / 10;
+  }
+  if (Array.isArray(v)) return v.map((x, i) => perturbNumbers(x, seed, `${path}.${i}`));
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, perturbNumbers(x, seed, `${path}.${k}`)]));
+  return v;
+}
+
+/** The demo weather intent and fixtures: the task is Lisbon, metric, three days. */
+export const WEATHER_INTENT: TaskIntent = {
+  version: 1,
+  path: { city: { equals: 'Lisbon', caseInsensitive: true } },
+  query: { units: { equals: 'metric' }, days: { equals: '3' } },
+  allowExploratoryReads: true,
+};
+export const WEATHER_FIXTURES: FixtureSet = { version: WEATHER_GENERATOR_VERSION, generator: 'skyline-weather-v1', keys: ['city', 'units', 'days'], defaults: { days: '5' } };
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -181,6 +297,32 @@ export interface BuildInput {
   answerFields: AnswerField[];
   name?: string;
   simInputs?: Record<string, string>;
+  intent?: TaskIntent;
+  fixtures?: FixtureSet;
+}
+
+/** Checks an author's task intent against the selected operation, so a typo cannot silently make every request "correct". */
+export function validateIntent(op: { parameters: CustomParam[] }, intent: TaskIntent | undefined): void {
+  if (!intent) return;
+  const pathNames = new Set(op.parameters.filter((p) => p.in === 'path').map((p) => p.name));
+  const query = new Map(op.parameters.filter((p) => p.in === 'query').map((p) => [p.name, p]));
+  for (const k of Object.keys(intent.path)) if (!pathNames.has(k)) throw new HttpError(400, 'INVALID_INTENT', `"${k}" is not a path parameter of this operation.`);
+  for (const k of pathNames) if (!intent.path[k]) throw new HttpError(400, 'INVALID_INTENT', `The task intent must say which "${k}" the task is about.`);
+  for (const [k, v] of Object.entries(intent.query)) {
+    const p = query.get(k);
+    if (!p) throw new HttpError(400, 'INVALID_INTENT', `"${k}" is not a query parameter of this operation.`);
+    if (p.enum && !p.enum.includes(v.equals)) throw new HttpError(400, 'INVALID_INTENT', `"${v.equals}" is not an allowed value of "${k}" (${p.enum.join(', ')}).`);
+  }
+  for (const v of [...Object.values(intent.path), ...Object.values(intent.query)]) if (!v.equals || v.equals.length > 200 || (v.aliases?.length ?? 0) > 10) throw new HttpError(400, 'INVALID_INTENT', 'Each intent value needs a non-empty "equals" (at most 10 aliases).');
+}
+
+export function validateFixtures(op: { parameters: CustomParam[] }, f: FixtureSet | undefined): void {
+  if (!f) return;
+  if (f.generator !== 'table') return;
+  const names = new Set(op.parameters.filter((p) => p.in !== 'header').map((p) => p.name));
+  for (const k of f.keys) if (!names.has(k)) throw new HttpError(400, 'INVALID_FIXTURES', `Fixture key "${k}" is not a parameter of this operation.`);
+  if (!f.entries?.length || f.entries.length > 50) throw new HttpError(400, 'INVALID_FIXTURES', 'Provide between 1 and 50 fixture entries.');
+  if (JSON.stringify(f.entries).length > 200_000) throw new HttpError(413, 'INVALID_FIXTURES', 'Fixtures are larger than 200 KB.');
 }
 
 export function buildCustomContract(input: BuildInput): { contract: CustomContract; scenario: ScenarioDef } {
@@ -198,6 +340,8 @@ export function buildCustomContract(input: BuildInput): { contract: CustomContra
     if (v === undefined || (typeof v === 'object' && v !== null)) throw new HttpError(400, 'INVALID_ANSWER_FIELDS', `Path "${f.path}" does not point to a value (string, number or boolean) in the example response.`);
   }
   if (input.task.trim().length < 10 || input.task.length > 2000) throw new HttpError(400, 'INVALID_TASK', 'Describe the task in 10 to 2000 characters.');
+  validateIntent(op, input.intent);
+  validateFixtures(op, input.fixtures);
   const server = serverOf(doc);
   const info = isObj(doc.info) ? doc.info : {};
   const name = (input.name?.trim() || (typeof info.title === 'string' ? info.title : 'Custom API')).slice(0, 120);
@@ -214,6 +358,8 @@ export function buildCustomContract(input: BuildInput): { contract: CustomContra
     exampleResponse: input.exampleResponse,
     answerFields: input.answerFields,
     simInputs: input.simInputs,
+    ...(input.intent ? { intent: input.intent } : {}),
+    ...(input.fixtures ? { fixtures: input.fixtures } : {}),
   };
   return { contract, scenario: buildCustomScenario(contract, input.task.trim()) };
 }
@@ -237,9 +383,14 @@ export function buildCustomScenario(c: CustomContract, task: string): ScenarioDe
 // ---------------------------------------------------------------- sandbox
 const pathRegex = (template: string): RegExp => new RegExp(`^${template.replace(/[.*+?^${}()|[\]\\]/g, (m) => (m === '{' || m === '}' ? m : `\\${m}`)).replace(/\{[^}]+\}/g, '([^/]+)')}$`);
 
-export function createCustomSandbox(c: CustomContract): Sandbox {
+export function createCustomSandbox(c: CustomContract, opts: { world?: CustomWorld } = {}): Sandbox {
   let clock = 0;
+  let requestNo = 0;
+  const reads: ReadRecord[] = [];
+  const world: CustomWorld = opts.world ?? { id: 'example', seed: 'example' };
   const re = pathRegex(c.fullPath);
+  const pathNames = [...c.fullPath.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] as string);
+  const contractVersion = hashObject({ path: c.fullPath, parameters: c.parameters, auth: c.auth, fixtures: c.fixtures?.version ?? 'single-example' });
   const respond = (status: number, body: unknown, violations: Violation[] = [], headers: Record<string, string> = {}): SandboxResponse => ({
     status,
     headers: { 'content-type': 'application/json', ...headers },
@@ -255,8 +406,15 @@ export function createCustomSandbox(c: CustomContract): Sandbox {
     host: c.host,
     baseUrl: c.baseUrl,
     advance: (s) => void (clock += s),
+    requestCount: () => requestNo,
+    journal(): StateJournal {
+      // Read-only contract: the service has no writable state, so "nothing changed" is itself complete evidence.
+      const empty = { hash: hashObject({}), entities: {} };
+      return { status: 'COMPLETE', before: empty, after: empty, effects: [], reads: [...reads], faults: [], contractVersion, note: c.fixtures ? `fixtures ${c.fixtures.version}, world ${world.id}` : 'single example response for every valid request' };
+    },
     handle(req: SandboxRequest): SandboxResponse {
       clock += 0.1;
+      requestNo++;
       let url: URL;
       try {
         url = new URL(req.url);
@@ -320,7 +478,20 @@ export function createCustomSandbox(c: CustomContract): Sandbox {
         if (p.minimum !== undefined && Number(v) < p.minimum) return fail(400, 'invalid_value', `${p.name} must be at least ${p.minimum}.`, 'query', p.name);
         if (p.maximum !== undefined && Number(v) > p.maximum) return fail(400, 'invalid_value', `${p.name} must be at most ${p.maximum}.`, 'query', p.name);
       }
-      return respond(200, c.exampleResponse);
+      // The request is API-valid. Serve the fixture for exactly these inputs (task correctness is judged elsewhere).
+      const m = re.exec(path);
+      const inputs: Record<string, string> = {};
+      pathNames.forEach((n, i) => (inputs[n] = decodeURIComponent(m?.[i + 1] ?? '')));
+      for (const p of c.parameters.filter((x) => x.in === 'query')) {
+        const v = url.searchParams.get(p.name);
+        if (v !== null) inputs[p.name] = v;
+      }
+      const fx = fixtureFor(c, inputs, world);
+      reads.push({ requestNo, entity: 'resource', key: { ...(c.fixtures?.defaults ?? {}), ...inputs }, status: fx ? 200 : 404 });
+      if (!fx) {
+        return respond(404, { error: { code: 'fixture_gap', message: `The sandbox has no fixture for these inputs (${Object.entries(inputs).map(([k, v]) => `${k}=${v}`).join(', ')}). This is a limit of the test fixtures, not an API answer.` } }, [{ code: 'fixture_gap', where: 'server', message: 'no fixture for these inputs' }]);
+      }
+      return respond(200, fx.response);
     },
   };
 }

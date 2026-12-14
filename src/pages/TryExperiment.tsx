@@ -161,7 +161,7 @@ export function TryExperiment() {
         <div className="mb-2 flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-cyan">
           Try your own edit <Tag tone="infra">Simulated</Tag>
         </div>
-        <h1 className="max-w-4xl text-3xl font-semibold leading-tight tracking-tight">Change one sentence, then watch two agents use the old and the new documentation.</h1>
+        <h1 className="page-title max-w-5xl">Change one sentence, then watch two agents use the old and the new documentation.</h1>
         <p className="mt-2 max-w-3xl text-sm text-paper-dim">
           This is your private copy of the sample documentation. The two agents are <b className="text-paper">scripted</b>, not language models, so nothing here costs money and every run is repeatable.
           The sandbox records each request and checks it against the API contract. Your edits are visible only through this page&apos;s address and are deleted after 24 hours.

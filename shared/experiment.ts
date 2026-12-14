@@ -1,6 +1,7 @@
 /** Experiment read model shared by the API and the UI. Everything here is derived from persisted executions. */
 import { apiRequests, diverge, failedRequests } from './divergence.ts';
 import type { Attribution, FailureCategory, Outcome, RunLabel, RunLimits, Severity, TraceToolCall } from './types.ts';
+import type { Verification } from './verification.ts';
 
 export interface ExperimentFinding {
   category: FailureCategory;
@@ -33,6 +34,12 @@ export interface ExperimentTrace {
   assertions: { id: string; description: string; passed: boolean; level: string; expected: string; actual: string }[];
   calls: TraceToolCall[];
   findings: ExperimentFinding[];
+  /** Independent verification. Absent for attempts recorded before verification existed (LEGACY_UNVERIFIED). */
+  verification?: Verification;
+  effectiveOutcome?: Outcome;
+  falsePass?: boolean;
+  /** New records this attempt committed (from the effect journal), when known. */
+  effects?: number | null;
 }
 
 export interface ExperimentCell {
@@ -53,6 +60,12 @@ export interface Tally {
   infra: number;
   notRun: number;
   pending: number;
+  /** Attempts whose result could not be independently checked (excluded from verified comparisons). */
+  unresolved: number;
+  /** Legacy passes proven wrong by verification. Never counted as completed. */
+  falsePasses: number;
+  /** Attempts recorded before verification existed: scored on their original outcome and labelled as such. */
+  legacy: number;
 }
 
 export type Verdict = 'IMPROVED' | 'REGRESSED' | 'NO_DIFFERENCE' | 'MIXED' | 'INCONCLUSIVE';
@@ -72,6 +85,14 @@ export interface ExperimentRow {
   matchedHeadPasses: number;
   excludedPairs: number;
   identicalPairs: number;
+  /** Pairs excluded because one side could not be independently verified. */
+  unresolvedPairs: number;
+  /** Pairs scored on original outcomes because they predate verification. */
+  legacyPairs: number;
+  /** False passes among the paired attempts (either side). */
+  falsePasses: number;
+  /** Pairs where both sides passed but the replacement committed more records (an added side effect). */
+  newSideEffectPairs: number;
   /** Mean API requests per attempt (head minus base), or null without data. */
   extraRequests: number | null;
   /** Over matched pairs: pairs where the replacement used fewer / more API requests than the original. */
@@ -128,7 +149,14 @@ export interface ExperimentResponse {
   shareToken?: string | null;
 }
 
-export const emptyTally = (): Tally => ({ attempted: 0, completed: 0, infra: 0, notRun: 0, pending: 0 });
+export const emptyTally = (): Tally => ({ attempted: 0, completed: 0, infra: 0, notRun: 0, pending: 0, unresolved: 0, falsePasses: 0, legacy: 0 });
+
+/** The outcome a comparison may use: the effective outcome when verified, the original one for legacy attempts, null when unresolved. */
+export function scoredOutcome(t: Pick<ExperimentTrace, 'outcome' | 'verification' | 'effectiveOutcome'>): Outcome | null {
+  if (!t.verification || t.verification === 'LEGACY_UNVERIFIED') return t.outcome;
+  if (t.verification === 'INSUFFICIENT_EVIDENCE') return ['PASS', 'PARTIAL', 'FAIL'].includes(t.outcome) ? null : t.outcome;
+  return t.effectiveOutcome ?? t.outcome;
+}
 
 export function tallyTraces(traces: ExperimentTrace[]): Tally {
   const t = emptyTally();
@@ -137,8 +165,14 @@ export function tallyTraces(traces: ExperimentTrace[]): Tally {
     else if (tr.outcome === 'INFRA_FAILURE') t.infra++;
     else if (tr.outcome === 'NOT_RUN') t.notRun++;
     else {
-      t.attempted++;
-      if (tr.outcome === 'PASS') t.completed++;
+      const s = scoredOutcome(tr);
+      if (tr.falsePass) t.falsePasses++;
+      if (!tr.verification || tr.verification === 'LEGACY_UNVERIFIED') t.legacy++;
+      if (s === null) t.unresolved++;
+      else {
+        t.attempted++;
+        if (s === 'PASS') t.completed++;
+      }
     }
   }
   return t;
@@ -176,15 +210,30 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
     let pairs = 0;
     let identical = 0;
     let reqDelta = 0;
+    let unresolvedPairs = 0;
+    let legacyPairs = 0;
+    let falsePasses = 0;
+    let newSideEffectPairs = 0;
     let fewer = 0;
     let more = 0;
     const failedDeltas: number[] = [];
     for (const bTrace of base?.traces ?? []) {
       const hTrace = head?.traces.find((t) => t.attempt === bTrace.attempt);
       if (!hTrace || bTrace.status !== 'DONE' || hTrace.status !== 'DONE' || bTrace.outcome === 'INFRA_FAILURE' || hTrace.outcome === 'INFRA_FAILURE' || bTrace.outcome === 'NOT_RUN' || hTrace.outcome === 'NOT_RUN') continue;
+      const bs = scoredOutcome(bTrace);
+      const hs = scoredOutcome(hTrace);
+      if (bTrace.falsePass) falsePasses++;
+      if (hTrace.falsePass) falsePasses++;
+      // Missing independently required evidence is excluded, never read as `no difference`.
+      if (bs === null || hs === null) {
+        unresolvedPairs++;
+        continue;
+      }
+      if (!bTrace.verification || !hTrace.verification) legacyPairs++;
       pairs++;
-      if (bTrace.outcome === 'PASS') matchedBasePasses++;
-      if (hTrace.outcome === 'PASS') matchedHeadPasses++;
+      if (bs === 'PASS') matchedBasePasses++;
+      if (hs === 'PASS') matchedHeadPasses++;
+      if (bs === 'PASS' && hs === 'PASS' && typeof bTrace.effects === 'number' && typeof hTrace.effects === 'number' && hTrace.effects > bTrace.effects) newSideEffectPairs++;
       if (diverge(bTrace.calls, hTrace.calls).kind === 'identical') identical++;
       const d = apiRequests(hTrace.calls) - apiRequests(bTrace.calls);
       reqDelta += d;
@@ -192,7 +241,7 @@ export function buildRows(cells: ExperimentCell[], titles: Record<string, string
       if (d > 0) more++;
       failedDeltas.push(failedRequests(bTrace.calls) - failedRequests(hTrace.calls));
     }
-    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict({ attempted: pairs, completed: matchedBasePasses }, { attempted: pairs, completed: matchedHeadPasses }), pairs, matchedBasePasses, matchedHeadPasses, excludedPairs: attemptNumbers.size - pairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null, fewerRequestPairs: fewer, moreRequestPairs: more, failedRemoved: failedDeltas.reduce((a, b) => a + b, 0), failedRemovedEach: failedDeltas.length > 0 && failedDeltas.every((x) => x === failedDeltas[0]) ? (failedDeltas[0] as number) : null };
+    return { ...k, scenarioTitle: titles[k.scenario] ?? k.scenario, base: bt, head: ht, verdict: rowVerdict({ attempted: pairs, completed: matchedBasePasses }, { attempted: pairs, completed: matchedHeadPasses }), pairs, matchedBasePasses, matchedHeadPasses, excludedPairs: attemptNumbers.size - pairs, unresolvedPairs, legacyPairs, falsePasses, newSideEffectPairs, identicalPairs: identical, extraRequests: pairs ? reqDelta / pairs : null, fewerRequestPairs: fewer, moreRequestPairs: more, failedRemoved: failedDeltas.reduce((a, b) => a + b, 0), failedRemovedEach: failedDeltas.length > 0 && failedDeltas.every((x) => x === failedDeltas[0]) ? (failedDeltas[0] as number) : null };
   });
 }
 

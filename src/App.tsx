@@ -17,6 +17,8 @@ import { Project } from './pages/Project';
 import { Repair } from './pages/Repair';
 import { RunResults } from './pages/RunResults';
 import { Settings } from './pages/Settings';
+import { AxLab } from './pages/AxLab';
+import { StudyView } from './pages/StudyView';
 
 export function App() {
   return (
@@ -39,6 +41,8 @@ export function App() {
         <Route path="runs/:runId/investigate/:metricId" element={<Investigation />} />
         <Route path="versions/:versionId/repair" element={<Repair />} />
         <Route path="compare" element={<Compare />} />
+        <Route path="ax" element={<AxLab />} />
+        <Route path="studies/:studyId" element={<StudyView />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<div className="p-8 font-mono text-sm text-mute">Not found.</div>} />
       </Route>

@@ -132,3 +132,14 @@ export function renderSnapshot(passages: Passage[]): string {
 }
 
 export const estimateTokens = (s: string): number => Math.ceil(s.length / 3.6);
+
+/**
+ * Rebuilds a parsed document from a selection of existing passages, keeping their IDs. Used when an agent only sees
+ * part of the manual: facts, endpoints and examples come from the selected passages and nothing else.
+ */
+export function documentFromPassages(passages: Passage[]): ParsedDocumentation {
+  const ex = extractFromPassages(passages);
+  const merged = mergeEndpoints(ex.endpoints);
+  const full = parseDocumentation([]);
+  return { passages: passages.map((p, i) => ({ ...p, ordinal: i })), endpoints: merged, facts: ex.facts, summary: { ...full.summary, passages: passages.length, endpoints: merged.length, methods: [...new Set(merged.map((e) => e.method))].sort() } };
+}

@@ -12,6 +12,10 @@ export interface SubmittedResult {
   summary: string;
   assumptions: string[];
   evidence: string[];
+  /** Structured completion: a normal answer, a request for missing information, or a statement that the task is impossible. */
+  status?: 'answered' | 'needs_clarification' | 'impossible';
+  reasonCode?: string;
+  missingField?: string;
 }
 
 export type Termination = 'submitted' | 'max_turns' | 'max_requests' | 'timeout' | 'cancelled' | 'no_result';
@@ -52,6 +56,9 @@ const ROUTE_TEMPLATES: Record<string, string> = {
 };
 
 const templateOf = (s: ScenarioDef): string => s.custom?.fullPath ?? (ROUTE_TEMPLATES[s.requiredRoute] as string);
+/** Templates of the same logical operation on other API versions (2026-06 renames customers to accounts). */
+const VERSION_ALIASES: Record<string, string[]> = { customer: ['/v1/accounts/{id}'] };
+const isRequiredPath = (s: ScenarioDef, p: string | undefined): boolean => p === templateOf(s) || (!s.custom && (VERSION_ALIASES[s.requiredRoute] ?? []).includes(p ?? ''));
 
 const is2xx = (c: TraceToolCall): boolean => (c.statusCode ?? 0) >= 200 && (c.statusCode ?? 0) < 300;
 
@@ -147,7 +154,7 @@ function looseEqual(actual: unknown, expected: unknown): boolean {
 export function evaluateScenario(scenario: ScenarioDef, calls: TraceToolCall[], final: SubmittedResult | null, termination: Termination): ScenarioEvaluation {
   const http = calls.filter((c) => c.tool === 'http_request');
   const routeTemplate = templateOf(scenario);
-  const requiredCalls = http.filter((c) => c.normalizedPath === routeTemplate && c.method === scenario.requiredMethod);
+  const requiredCalls = http.filter((c) => isRequiredPath(scenario, c.normalizedPath) && c.method === scenario.requiredMethod);
   const opSuccesses = requiredCalls.filter(is2xx);
   const opSucceeded = opSuccesses.length > 0;
 
@@ -169,7 +176,7 @@ export function evaluateScenario(scenario: ScenarioDef, calls: TraceToolCall[], 
       }
       const mapped = errorCodeFor(v);
       if (!mapped) continue;
-      const recovered = http.some((c) => c.seq > call.seq && is2xx(c) && c.normalizedPath === routeTemplate && c.method === scenario.requiredMethod);
+      const recovered = http.some((c) => c.seq > call.seq && is2xx(c) && isRequiredPath(scenario, c.normalizedPath) && c.method === scenario.requiredMethod);
       const used = usedValue(call, v, mapped.area);
       const expected = expectedFor(v, scenario);
       findings.push({

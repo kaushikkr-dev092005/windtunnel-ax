@@ -173,7 +173,7 @@ export function ExperimentNew() {
                 return (
                   <li key={k}>
                     <label className={cx('flex items-start gap-3 border p-3', off ? 'cursor-not-allowed border-ink-700 bg-ink-900 opacity-60' : on ? 'cursor-pointer border-cyan/60 bg-cyan/5' : 'cursor-pointer border-ink-700 bg-ink-900 hover:border-ink-500')}>
-                      <input type="checkbox" disabled={off} checked={on} onChange={() => toggle(k)} className="mt-1 accent-[#35e0d0]" />
+                      <input type="checkbox" disabled={off} checked={on} onChange={() => toggle(k)} className="mt-1 accent-cyan" />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{MODEL_LABELS[k]?.name ?? k}</span>{m.mode === 'SIMULATED' && <ModeBadge label="SIMULATED" />}</div>
                         <div className="truncate font-mono text-[11px] text-mute">{m.modelId}</div>
@@ -195,7 +195,7 @@ export function ExperimentNew() {
             </p>
             {liveSelected.length > 0 && (
               <label className="flex items-start gap-2 border border-amber/40 bg-amber/5 p-3 text-paper">
-                <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-[#f2b441]" />
+                <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-amber" />
                 <span>I understand this makes billable inference calls, and that up to {budget} public replay{budget === 1 ? '' : 's'} of {2 * liveSelected.length} calls each may be spent by visitors of the shared link.</span>
               </label>
             )}

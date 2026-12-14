@@ -119,7 +119,7 @@ describe('divergence and verdict logic', () => {
   });
   const trace = (outcome: ExperimentTrace['outcome'], status: ExperimentTrace['status'] = 'DONE'): ExperimentTrace => ({ metricId: 'm', runId: 'r', attempt: 1, origin: 'owner', status, outcome, requestCount: 0, latencyMs: 0, inputTokens: 0, outputTokens: 0, completedAt: null, finalAnswer: null, assumptions: [], error: null, assertions: [], calls: [], findings: [] });
   it('counts attempts honestly: infra failures and pending units never count as success or failure', () => {
-    expect(tallyTraces([trace('PASS'), trace('PASS'), trace('FAIL'), trace('INFRA_FAILURE'), trace('NOT_RUN', 'PENDING')])).toEqual({ attempted: 3, completed: 2, infra: 1, notRun: 0, pending: 1 });
+    expect(tallyTraces([trace('PASS'), trace('PASS'), trace('FAIL'), trace('INFRA_FAILURE'), trace('NOT_RUN', 'PENDING')])).toEqual({ attempted: 3, completed: 2, infra: 1, notRun: 0, pending: 1, unresolved: 0, falsePasses: 0, legacy: 3 });
   });
   it('verdicts: improved, regressed, no difference, inconclusive, mixed', () => {
     const t = (completed: number, attempted: number) => ({ attempted, completed, infra: 0, notRun: 0, pending: 0 });

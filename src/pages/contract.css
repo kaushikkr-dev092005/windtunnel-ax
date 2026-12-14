@@ -1,34 +1,5 @@
 /* Contract workspace uses the landing page's locally bundled typography. */
-.contract-shell {
-  color-scheme: light;
-  --lp-mono: 'JetBrains Mono Variable', monospace;
-  --lp-sans: 'Inter Tight Variable', sans-serif;
-  --font-mono: var(--lp-mono);
-  --color-ink-950: #f8f6ef;
-  --color-ink-900: #fffdf7;
-  --color-ink-850: #f7f4eb;
-  --color-ink-800: #eeeae0;
-  --color-ink-700: #dad6c9;
-  --color-ink-600: #bcb9ac;
-  --color-ink-500: #64685e;
-  --color-paper: #202720;
-  --color-paper-dim: #434c44;
-  --color-mute: #535e54;
-  --color-cyan: #116958;
-  --color-pass: #21694f;
-  --color-fail: #a02d26;
-  --color-infra: #665191;
-  --color-amber: #925000;
-  font-family: var(--lp-sans);
-  background: var(--color-ink-950);
-  color: var(--color-paper);
-  overflow-wrap: anywhere;
-}
-.contract-shell .ox-logo { white-space:nowrap; }
-.contract-shell > aside { width: 176px; background: #f0eee5; }
-.contract-shell > aside > div:first-child { display:flex; align-items:center; justify-content:space-between; min-height:68px; }
-.contract-shell nav a { border-radius: 1px; }
-.contract-shell nav a[aria-current=page] { background:#e0eae1; color:#154e40; font-weight:600; }
+.contract-shell { --lp-mono: 'JetBrains Mono Variable', monospace; --lp-sans: 'Inter Tight Variable', sans-serif; }
 .contract-menu,.overview-toggle { display:none; }
 .contract-shell main > div:last-child { max-width:1260px; padding:0 clamp(24px,4.3vw,72px) 64px; }
 .contract-hero { display:grid; grid-template-columns:minmax(0,2fr) minmax(140px,1fr); align-items:center; gap:36px; border-bottom:1px solid #bdbfb1; padding:clamp(36px,5vw,75px) 0 38px; }
@@ -62,14 +33,6 @@
 .test-overview dt { font-weight:600; margin-top:8px; }
 .test-overview dd { color:#515a50; line-height:1.45; }
 .test-overview code { display:block; font:12px/1.6 var(--lp-mono); }
-@media(max-width:1000px) {
-  .contract-shell { flex-direction:column; }
-  .contract-shell > aside { width:100%; }
-  .contract-shell > aside > div:last-child { display:none; }
-  .contract-menu { display:block; padding:6px 12px; border:1px solid #bcb9ac; }
-  .contract-shell nav { display:none; }
-  .contract-shell nav[data-open=true] { display:flex; flex-direction:column; }
-}
 @media(max-width:700px) {
   .contract-shell main > div:last-child { padding-inline:18px; }
   .contract-hero { gap:10px; grid-template-columns:1fr; position:relative; padding:32px 0 24px; }

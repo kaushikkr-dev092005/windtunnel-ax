@@ -8,6 +8,33 @@ Claude Haiku 4.5 and GPT-4.1 mini each retrieved the customer in **3/3 attempts 
 
 Adversarial documentation testing for AI coding agents. Six model families receive the same API documentation snapshot and the same integration tasks, make real requests against a deterministic API sandbox, and a deterministic evaluator checks every request against the API contract. Failures are classified, linked to documentation evidence, repaired in a versioned editor, and re-run on identical scenarios.
 
+## Can you trust this PASS? (independent verification and controlled studies)
+
+The original evaluator judges a task from HTTP responses and the agent's answer. It gave a perfect score to a run that created **two $25 payments for the wrong customer**. WindTunnel now also records what the sandbox actually committed (an effect journal) and checks it against an author-reviewed task specification. Both verdicts are kept: a legacy pass that the committed state disproves is shown as **FALSE PASS** and counts as zero verified successes.
+
+```bash
+npm run verify:ax      # offline: 17 controlled cases + 16 scripted cells; exit 0 / 1 failed control / 2 incomplete
+npm run demo:ax        # seeds every controlled study and prints the URLs (no keys, no provider calls)
+WT_PG_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres npm run test:postgres   # every suite on a disposable PostgreSQL
+```
+
+Then open `/app/ax`. Eleven features, all SIMULATED (scripted policies) or CONTROLLED (fixed request sequences) in the in-process sandbox:
+
+| | Feature | Question |
+|---|---|---|
+| F01 | False Pass Detector | Did a successful-looking answer conceal an incorrect operation? |
+| F02 | Counterfactual Sandbox | Did the agent solve the task or copy one example? (seeded worlds, task intent, fixture tables) |
+| F03 | Silent Failure Simulator | Lost acknowledgements, synthetic 200s, duplicate and partial writes, stale reads |
+| F04 | Documentation Dependency Map | The 16-cell endpoint × auth × 401 wording × policy experiment |
+| F05 | Agent Confusion Replay | Step through requests, delivered vs true responses, committed effects and failed invariants |
+| F06 | Documentation Mutation Testing | Drift detector, behaviour and verifier layers with denominators |
+| F07 | Context Budget Simulator | Full, prefix, ranked and heading-aware context at 512 to 4,096 estimated tokens |
+| F08 | API Migration Time Machine | Old/new docs × old/new API, with and without a compatibility alias |
+| F09 | Impossible Task Detection | Answer, ask for the missing input, or say the task is impossible |
+| F10 | Minimum Documentation Compiler | Smallest verified candidate found, frozen and checked on holdouts |
+| F11 | Repair Tournament | Candidate edits ranked by safety, then requests, diff size and tokens; human acceptance only |
+
+Read: [architecture](docs/architecture-ax.md) · [operator guide and API](docs/operator-guide.md) · [metric definitions](docs/metrics.md) · [two-minute demo](docs/demo-walkthrough.md) · [example export](docs/example-export.md) · [implementation status](docs/implementation-status.md). These are controlled observations of scripted policies, not error rates of live models.
 ## Website demo
 
 [![WindTunnel AX homepage with links to the six recorded comparisons and the free scripted trial](docs/images/homepage.png)](https://windtunnel-ax.netlify.app)
@@ -147,6 +174,7 @@ Two scripted agents (always labelled SIMULATED, never AI models) make all of thi
 - `tests/e2e.api.test.ts`: full API workflow on real Postgres.
 - `tests/browser/workflow.spec.ts`: the ten-step workflow through the real UI.
 - `tests/experiments.test.ts`, `tests/contracts.test.ts`: sentence experiments, public link and replay budget, divergence alignment, weather contract, PR checks.
+- `tests/verify.test.ts`, `tests/studies.test.ts`, `tests/browser/ax.spec.ts`: independent verification (17 controlled cases, unseen variants, faults, replay alignment, redaction, `verify:ax` exit codes), all controlled studies through the API, determinism, caching, concurrency, cancellation, migrations, and the verification lab in a browser.
 - `tests/trials.test.ts`, `tests/browser/try.spec.ts`: the public Simulated trial (isolation, caps, expiry, no admin token).
 - `tests/prcheck.test.ts`, `tests/followup.test.ts`: the CI check on a custom contract and the two-step endpoint-then-auth experiment.
 - `tests/browser/features.spec.ts`: sentence experiment, divergence view, public link in a fresh browser context, replay, weather contract and PR check through the real UI.

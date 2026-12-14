@@ -15,6 +15,7 @@ import { DEFAULT_LIMITS, listAvailability } from '../models/registry.ts';
 import { HttpError } from '../util.ts';
 import { audit, findOrCreateVersion, getPassages, getVersion, type Actor, type VersionRow } from './docs.ts';
 import { createRun, estimateRun, loadRunScenarios, resolveScenarios, sweepStaleUnits } from './runs.ts';
+import { verificationsFor } from '../verify/persist.ts';
 
 export interface CreateExperimentInput {
   kind: 'sentence' | 'pr';
@@ -268,6 +269,11 @@ export async function buildExperimentResponse(q: Queryable, exp: ExpRow, owner: 
         [metricIds],
       )
     : [];
+  const vmap = await verificationsFor(q, metricIds);
+  const effectCounts = new Map<string, number>();
+  if (metricIds.length) {
+    for (const r of await q.query<{ metric_id: string; n: number }>(`SELECT metric_id, jsonb_array_length(COALESCE(journal->'effects','[]'::jsonb)) - (SELECT COUNT(*)::int FROM jsonb_array_elements(COALESCE(journal->'effects','[]'::jsonb)) e WHERE e->>'kind'='replay') AS n FROM effect_journals WHERE metric_id = ANY($1::uuid[])`, [metricIds])) effectCounts.set(r.metric_id, Number(r.n));
+  }
   const callsBy = new Map<string, TraceToolCall[]>();
   for (const c of callRows) {
     const list = callsBy.get(c.metric_id) ?? [];
@@ -303,6 +309,8 @@ export async function buildExperimentResponse(q: Queryable, exp: ExpRow, owner: 
       assertions: u.assertions ?? [],
       calls: callsBy.get(u.metric_id) ?? [],
       findings: findingsBy.get(u.metric_id) ?? [],
+      ...(vmap.get(u.metric_id) ? { verification: vmap.get(u.metric_id)?.verification, effectiveOutcome: vmap.get(u.metric_id)?.effectiveOutcome, falsePass: vmap.get(u.metric_id)?.falsePass } : {}),
+      effects: effectCounts.has(u.metric_id) ? (effectCounts.get(u.metric_id) as number) : null,
     });
     cellMap.set(k, cell);
   }
@@ -447,6 +455,16 @@ export async function assertPublicRun(q: Queryable, exp: ExpRow, runId: string):
 // ---------------------------------------------------------------- markdown report (PR comments, CI logs)
 const VERDICT_TEXT: Record<string, string> = { IMPROVED: '✅ improved', REGRESSED: '❌ regressed', NO_DIFFERENCE: '➖ no difference', MIXED: '⚠️ mixed', INCONCLUSIVE: '❔ inconclusive' };
 
+/** Verification summary for one row: false passes, unverified pairs, legacy pairs and added side effects, with denominators. */
+function verificationText(row: ExperimentResponse['rows'][number]): string {
+  const parts: string[] = [];
+  if (row.falsePasses) parts.push(`**${row.falsePasses} FALSE PASS**`);
+  if (row.unresolvedPairs) parts.push(`${row.unresolvedPairs} unverified pair${row.unresolvedPairs === 1 ? '' : 's'} excluded`);
+  if (row.legacyPairs) parts.push(`${row.legacyPairs}/${row.pairs} recorded before verification`);
+  if (row.newSideEffectPairs) parts.push(`${row.newSideEffectPairs} added side effect${row.newSideEffectPairs === 1 ? '' : 's'}`);
+  return parts.join('; ') || `verified (${row.pairs} pair${row.pairs === 1 ? '' : 's'})`;
+}
+
 export function experimentMarkdown(r: ExperimentResponse, links?: { base?: string }): string {
   const e = r.experiment;
   const out: string[] = [];
@@ -464,14 +482,14 @@ export function experimentMarkdown(r: ExperimentResponse, links?: { base?: strin
     out.push('');
   }
   if (e.kind === 'sentence') out.push('### Changed sentence', '', '```diff', ...(e.originalText ?? '').split('\n').map((l) => `- ${l}`), ...(e.replacementText ?? '').split('\n').map((l) => `+ ${l}`), '```', '');
-  out.push('### Task outcomes', '', '| Task | Model | Before | After | Verdict | Touches changed line | Trace |', '|---|---|---|---|---|---|---|');
+  out.push('### Task outcomes', '', '| Task | Model | Before | After | Verdict | Verification | Touches changed line | Trace |', '|---|---|---|---|---|---|---|---|');
   for (const row of r.rows) {
     const aff = r.affected[row.scenario];
     const cell = (v: 'base' | 'head') => r.cells.find((c) => c.variant === v && c.modelKey === row.modelKey && c.scenario === row.scenario)?.traces.find((t) => t.status === 'DONE');
     const bt = cell('base');
     const ht = cell('head');
     const link = links?.base && bt && ht ? `[before](${links.base}#${bt.metricId}) · [after](${links.base}#${ht.metricId})` : bt && ht ? `\`${bt.metricId.slice(0, 8)}\` → \`${ht.metricId.slice(0, 8)}\`` : '';
-    out.push(`| ${row.scenarioTitle} | ${row.modelKey} | ${row.matchedBasePasses}/${row.pairs} | ${row.matchedHeadPasses}/${row.pairs} | ${thinEvidence(row) ? observedScore(row) : VERDICT_TEXT[row.verdict]} (${row.excludedPairs} excluded pairs)${row.extraRequests ? ` (${row.extraRequests > 0 ? '+' : ''}${row.extraRequests.toFixed(1)} requests)` : ''} | ${aff ? (aff.touchesChange ? aff.lines.join(', ') || 'yes' : 'no') : '–'} | ${link} |`);
+    out.push(`| ${row.scenarioTitle} | ${row.modelKey} | ${row.matchedBasePasses}/${row.pairs} | ${row.matchedHeadPasses}/${row.pairs} | ${thinEvidence(row) ? observedScore(row) : VERDICT_TEXT[row.verdict]} (${row.excludedPairs} excluded pairs)${row.extraRequests ? ` (${row.extraRequests > 0 ? '+' : ''}${row.extraRequests.toFixed(1)} requests)` : ''} | ${verificationText(row)} | ${aff ? (aff.touchesChange ? aff.lines.join(', ') || 'yes' : 'no') : '–'} | ${link} |`);
   }
   out.push('', `_Counts are tasks completed / matched attempts. Same scenarios, fixtures (\`${e.fixtureHash.slice(0, 8)}\`), model IDs and limits in both columns._`);
   return out.join('\n');

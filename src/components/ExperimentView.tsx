@@ -239,6 +239,10 @@ export function ExperimentView({
                         </div>
                       )}
                       {r.pairs > 0 && <div className="font-mono text-[11px] text-mute">identical traces: {r.identicalPairs}/{r.pairs}</div>}
+                      {r.falsePasses > 0 && <div className="mt-1"><Tag tone="fail">{r.falsePasses} false pass{r.falsePasses === 1 ? '' : 'es'}</Tag></div>}
+                      {r.unresolvedPairs > 0 && <div className="font-mono text-[11px] text-amber">{r.unresolvedPairs} unverified pair{r.unresolvedPairs === 1 ? '' : 's'} excluded</div>}
+                      {r.legacyPairs > 0 && <div className="font-mono text-[11px] text-mute">{r.legacyPairs}/{r.pairs} pairs recorded before verification</div>}
+                      {r.newSideEffectPairs > 0 && <div className="font-mono text-[11px] text-fail">{r.newSideEffectPairs} added side effect{r.newSideEffectPairs === 1 ? '' : 's'}</div>}
                     </td>
                     {e.kind === 'pr' && (
                       <td className="px-2 py-3 font-mono text-[11px] text-paper-dim">{aff?.touchesChange ? aff.lines.join(', ') || 'yes' : 'no'}</td>

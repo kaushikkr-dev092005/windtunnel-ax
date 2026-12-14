@@ -3,11 +3,13 @@
 // both texts through the server, prints a Markdown report, and exits 1 when any task regressed.
 //
 //   node pr-check.mjs --url https://your-site.netlify.app --version <versionId> --diff pr.diff \
-//        [--models claude,gpt] [--scenarios list-customers,get-customer] [--attempts 1] [--confirm-live] [--out report.md]
+//        [--models claude,gpt] [--scenarios list-customers,get-customer] [--attempts 1] [--confirm-live] [--out report.md] [--strict-verification]
 //
 // Without --scenarios, the tasks come from the documentation version you name: the AcmePay set for the sample project, or
 // the single task of a bring-your-own-contract project. The script is served by your WindTunnel site at /pr-check.mjs.
 // Exit codes: 0 no regression and every comparison evaluated, 1 a task regressed, 2 the check could not evaluate everything.
+// --strict-verification adds: 1 for a false pass or new side effect on the head side, 2 when an attempt is unverifiable.
+// Failure always takes precedence over incompleteness.
 //
 // Env: WT_ADMIN_TOKEN is sent as a bearer token. Live models are only used with --confirm-live (billable).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -61,6 +63,24 @@ async function main() {
   if (regressed.length) {
     console.error(`\n${regressed.length} task(s) regressed: ${regressed.map((r) => `${r.modelKey}/${r.scenario}`).join(', ')}`);
     process.exit(1);
+  }
+
+  // --strict-verification (opt-in): independent verification decides. A false pass or a new side effect on the head
+  // side is a critical failure (exit 1); an attempt that could not be verified makes the check incomplete (exit 2).
+  if (args['strict-verification'] === 'true') {
+    const head = view.cells.filter((c) => c.variant === 'head').flatMap((c) => c.traces.map((t) => ({ ...t, modelKey: c.modelKey, scenario: c.scenario })));
+    const critical = head.filter((t) => t.falsePass || t.verification === 'VIOLATED' && t.outcome === 'PASS');
+    const sideEffects = view.rows.filter((r) => (r.newSideEffectPairs ?? 0) > 0);
+    if (critical.length || sideEffects.length) {
+      console.error(`\nStrict verification failed: ${critical.map((t) => `${t.modelKey}/${t.scenario} false pass`).concat(sideEffects.map((r) => `${r.modelKey}/${r.scenario} added a side effect`)).join(', ')}`);
+      process.exit(1);
+    }
+    const unverified = head.filter((t) => !t.verification || t.verification === 'LEGACY_UNVERIFIED' || t.verification === 'INSUFFICIENT_EVIDENCE');
+    if (unverified.length || view.rows.some((r) => (r.unresolvedPairs ?? 0) > 0)) {
+      console.error(`Strict verification incomplete: ${unverified.length} head attempt(s) could not be independently verified.`);
+      process.exitCode = 2;
+      return;
+    }
   }
 
   const expectedRows = view.experiment.models.length * view.experiment.scenarios.length;

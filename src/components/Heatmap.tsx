@@ -11,14 +11,14 @@ function CellButton({ cell, onSelect, selected, compact }: { cell: Cell; onSelec
   const clickable = cell.metricIds.length > 0 && !cell.unavailable && onSelect;
   const title = cell.unavailable
     ? 'Model unavailable: not run'
-    : `${s.label}${cell.docDefect ? ' · documentation defect implicated' : ''}${cell.friction ? ' · passed after recovering from a documentation problem' : ''}${cell.state !== 'DONE' ? ` · ${cell.state.toLowerCase()}` : ''}`;
+    : `${s.label}${cell.docDefect ? ' · documentation defect implicated' : ''}${cell.friction ? ' · passed after recovering from a documentation problem' : ''}${(cell as { falsePasses?: number }).falsePasses ? ' (FALSE PASS: the original grader passed it, the committed state disproves it)' : ''}${(cell as { unverified?: number }).unverified ? ' (not independently verified)' : ''}${cell.state !== 'DONE' ? ` · ${cell.state.toLowerCase()}` : ''}`;
   return (
     <button
       type="button"
       disabled={!clickable}
       onClick={() => onSelect?.(cell)}
       title={title}
-      aria-label={`${cell.modelKey} ${cell.rowId}: ${s.label}`}
+      aria-label={`${cell.modelKey} ${cell.rowId}: ${s.label}${(cell as { falsePasses?: number }).falsePasses ? ' (false pass)' : ''}`}
       className={cx(
         'relative flex w-full items-center justify-center border font-mono transition-all',
         compact ? 'h-9 text-sm' : 'h-12 text-base',
@@ -40,6 +40,7 @@ function CellButton({ cell, onSelect, selected, compact }: { cell: Cell; onSelec
         </span>
       )}
       {cell.docDefect && <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-amber" aria-hidden />}
+      {(cell as { falsePasses?: number }).falsePasses ? <span className="absolute bottom-0.5 right-1 text-[8px] font-bold text-fail" aria-hidden>FP</span> : null}
       {cell.friction && <span className="absolute left-1 top-0.5 text-[9px] text-amber" aria-hidden>●</span>}
     </button>
   );

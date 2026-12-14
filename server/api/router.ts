@@ -18,11 +18,12 @@ import { estimateTokens, renderSnapshot } from '../ingest/parse.ts';
 import { createCustomProject, getContractKind, getCustomContract, getPassages } from '../services/docs.ts';
 import { addAttempt, assertPublicRun, buildExperimentResponse, createExperiment, experimentMarkdown, getExperimentRow, getPublishedRow, listExperiments, publishExperiment, unpublishExperiment } from '../services/experiments.ts';
 import { assertTrialRun, createTrial, createTrialExperiment, describeTrial, getTrialExperiment, getTrialWorkspace } from '../services/trials.ts';
-import { buildCustomContract, getPath, leafPaths, listGetOperations, parseSpec } from '../sandbox/custom.ts';
+import { buildCustomContract, getPath, leafPaths, listGetOperations, parseSpec, WEATHER_FIXTURES, WEATHER_INTENT } from '../sandbox/custom.ts';
 import { WEATHER_ANSWER_FIELDS, WEATHER_DOCS, WEATHER_EXAMPLE_RESPONSE, WEATHER_SIM_INPUTS, WEATHER_SPEC, WEATHER_TASK } from '../sample/weather.ts';
 import { ACMEPAY_EXAMPLE_PR } from '../sample/acmepay-pr.ts';
-import { HttpError, isUuid } from '../util.ts';
+import { hashObject, HttpError, isUuid } from '../util.ts';
 import { authorize, clientKey, errorResponse, json, rateLimit, readJson, SECURITY_HEADERS } from './http.ts';
+import { studyRoutes } from './studyRoutes.ts';
 
 export interface ApiDeps {
   db?: Db;
@@ -134,6 +135,9 @@ function sse(run: (send: (event: unknown) => void) => Promise<void>, signal?: Ab
 }
 
 // ---------------------------------------------------------------- routes
+const intentValueSchema = z.object({ equals: z.string().min(1).max(200), aliases: z.array(z.string().max(200)).max(10).optional(), caseInsensitive: z.boolean().optional(), acceptDefault: z.boolean().optional() });
+const intentSchema = z.object({ path: z.record(z.string().max(60), intentValueSchema), query: z.record(z.string().max(60), intentValueSchema), allowExploratoryReads: z.boolean().default(true) });
+
 /** The tasks a documentation workspace can be tested against: the AcmePay set, or the one task of a custom contract. */
 async function workspaceScenarios(db: Db, workspaceId: string) {
   const kind = await getContractKind(db, workspaceId);
@@ -454,6 +458,8 @@ const routes: Route[] = [
           task: z.string().min(10).max(2000),
           answerFields: z.array(z.object({ key: z.string().max(60), path: z.string().max(200) })).min(1).max(8),
           simInputs: z.record(z.string().max(60), z.string().max(200)).optional(),
+          intent: intentSchema.optional(),
+          fixtures: z.object({ entries: z.array(z.object({ match: z.record(z.string().max(60), z.string().max(200)), response: z.unknown() })).min(1).max(50), keys: z.array(z.string().max(60)).min(1).max(10), defaults: z.record(z.string().max(60), z.string().max(200)).optional() }).optional(),
         }),
         await readJson(c.req),
       );
@@ -463,7 +469,7 @@ const routes: Route[] = [
       } catch {
         throw new HttpError(422, 'EXAMPLE_INVALID', 'The example response is not valid JSON.');
       }
-      const built = buildCustomContract({ spec: b.spec, operation: b.operation, exampleResponse: example, task: b.task, answerFields: b.answerFields, name: b.name, simInputs: b.simInputs });
+      const built = buildCustomContract({ spec: b.spec, operation: b.operation, exampleResponse: example, task: b.task, answerFields: b.answerFields, name: b.name, simInputs: b.simInputs, ...(b.intent ? { intent: { ...b.intent, version: 1 } } : {}), ...(b.fixtures ? { fixtures: { version: `table-${hashObject(b.fixtures).slice(0, 12)}`, generator: 'table' as const, ...b.fixtures } } : {}) });
       const { workspace, version } = await createCustomProject(c.db, { name: b.name || built.contract.name, docs: [{ name: b.docsName || 'docs-snippet.md', content: b.docs }], contract: built.contract, scenario: built.scenario, spec: b.spec, operation: b.operation }, c.actor);
       return json({ workspaceId: workspace.id, versionId: version.id, summary: version.parsed.summary, drift: version.parsed.drift, scenario: { slug: built.scenario.slug, title: built.scenario.title, expected: built.scenario.expected } }, 201);
     },
@@ -471,7 +477,7 @@ const routes: Route[] = [
   {
     method: 'GET',
     re: /^\/api\/(?:public\/)?demo\/weather$/,
-    handler: () => json({ operations: listGetOperations(parseSpec(WEATHER_SPEC)), examplePaths: leafPaths(WEATHER_EXAMPLE_RESPONSE), name: 'Skyline Weather API (DEMO)', spec: WEATHER_SPEC, docs: WEATHER_DOCS, docsName: 'skyline-weather-docs.md', exampleResponse: JSON.stringify(WEATHER_EXAMPLE_RESPONSE, null, 2), task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, simInputs: WEATHER_SIM_INPUTS, operation: 'GET /forecast/{city}' }),
+    handler: () => json({ operations: listGetOperations(parseSpec(WEATHER_SPEC)), examplePaths: leafPaths(WEATHER_EXAMPLE_RESPONSE), name: 'Skyline Weather API (DEMO)', spec: WEATHER_SPEC, docs: WEATHER_DOCS, docsName: 'skyline-weather-docs.md', exampleResponse: JSON.stringify(WEATHER_EXAMPLE_RESPONSE, null, 2), task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, simInputs: WEATHER_SIM_INPUTS, intent: { path: WEATHER_INTENT.path, query: WEATHER_INTENT.query, allowExploratoryReads: WEATHER_INTENT.allowExploratoryReads }, operation: 'GET /forecast/{city}' }),
   },
   {
     method: 'POST',
@@ -483,7 +489,7 @@ const routes: Route[] = [
         const v = await c.db.query<{ id: string }>('SELECT id FROM documentation_versions WHERE workspace_id=$1 ORDER BY version_number LIMIT 1', [existing[0].id]);
         return json({ workspaceId: existing[0].id, versionId: v[0]?.id, created: false });
       }
-      const built = buildCustomContract({ spec: WEATHER_SPEC, operation: 'GET /forecast/{city}', exampleResponse: WEATHER_EXAMPLE_RESPONSE, task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, name: 'Skyline Weather API (DEMO)', simInputs: WEATHER_SIM_INPUTS });
+      const built = buildCustomContract({ spec: WEATHER_SPEC, operation: 'GET /forecast/{city}', exampleResponse: WEATHER_EXAMPLE_RESPONSE, task: WEATHER_TASK, answerFields: WEATHER_ANSWER_FIELDS, name: 'Skyline Weather API (DEMO)', simInputs: WEATHER_SIM_INPUTS, intent: WEATHER_INTENT, fixtures: WEATHER_FIXTURES });
       const { workspace, version } = await createCustomProject(c.db, { name: 'Skyline Weather API (DEMO)', docs: [{ name: 'skyline-weather-docs.md', content: WEATHER_DOCS }], contract: built.contract, scenario: built.scenario, spec: WEATHER_SPEC, operation: 'GET /forecast/{city}', isDemo: true }, c.actor);
       return json({ workspaceId: workspace.id, versionId: version.id, created: true }, 201);
     },
@@ -639,6 +645,7 @@ const routes: Route[] = [
       }, c.req.signal);
     },
   },
+  ...studyRoutes,
   { method: '*', re: /^\/api\/sandbox\/acmepay\/.*$/, limit: { key: 'sandbox', perMinute: 240 }, handler: sandboxRoute },
 ];
 

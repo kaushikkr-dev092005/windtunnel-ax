@@ -94,7 +94,7 @@ export function Project() {
             <ul>
               {runs.map((r) => (
                 <li key={r.id} className="flex items-center gap-3 border-b border-ink-800 px-4 py-3">
-                  <input type="checkbox" aria-label={`Select run for comparison`} checked={pick.includes(r.id)} onChange={() => toggle(r.id)} className="accent-[#35e0d0]" />
+                  <input type="checkbox" aria-label={`Select run for comparison`} checked={pick.includes(r.id)} onChange={() => toggle(r.id)} className="accent-cyan" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Tag tone="cyan">v{r.version_number}</Tag>

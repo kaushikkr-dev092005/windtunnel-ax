@@ -1,4 +1,4 @@
-{
+﻿{
     "name": "windtunnel-ax",
     "private": true,
     "version": "0.1.0",
@@ -45,6 +45,9 @@
         "test:live": "vitest run --config vitest.live.config.ts",
         "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
         "smoke": "node scripts/smoke-http.mjs",
+        "test:postgres": "node scripts/test-postgres.mjs",
+        "verify:ax": "node --no-warnings scripts/verify-ax.ts",
+        "demo:ax": "node scripts/demo-ax.mjs",
         "preview": "vite preview"
     }
 }

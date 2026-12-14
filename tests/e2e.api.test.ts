@@ -49,7 +49,7 @@ describe('end-to-end: ingest → run → investigate → repair → rerun → co
   it('reports health with a migrated schema', async () => {
     const h = await jsonOf(await call('GET', '/api/health'));
     expect(h.ok).toBe(true);
-    expect(h.db.driver).toBe('pglite');
+    expect(h.db.driver).toBe(process.env.WT_DATABASE_URL ? 'postgres' : 'pglite');
   });
 
   it('seeds the labelled demo project and is idempotent', async () => {

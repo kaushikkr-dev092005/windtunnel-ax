@@ -1,6 +1,32 @@
 @import 'tailwindcss';
 
 @theme {
+  /* Light "contract workspace" palette, used by every app page. Token names are kept from the original dark theme. */
+  --color-ink-950: #f8f6ef;
+  --color-ink-900: #fffdf7;
+  --color-ink-850: #f3f0e6;
+  --color-ink-800: #eeeae0;
+  --color-ink-700: #dad6c9;
+  --color-ink-600: #bcb9ac;
+  --color-ink-500: #8b8e83;
+  --color-paper: #202720;
+  --color-paper-dim: #434c44;
+  --color-mute: #56605a;
+  --color-cyan: #116958;
+  --color-cyan-dim: #0c4f42;
+  --color-amber: #925000;
+  --color-amber-dim: #6b3b00;
+  --color-pass: #21694f;
+  --color-fail: #a02d26;
+  --color-partial: #925000;
+  --color-infra: #665191;
+  --font-sans: 'Inter Tight Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-serif: Georgia, 'Times New Roman', serif;
+}
+
+/* The landing page keeps its own design: its embedded panels use the original dark tokens. */
+.lp {
   --color-ink-950: #090a0b;
   --color-ink-900: #0d0f10;
   --color-ink-850: #111315;
@@ -19,12 +45,12 @@
   --color-fail: #ff6464;
   --color-partial: #f2b441;
   --color-infra: #9a8cff;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
+  --lp-sans: 'Inter Tight Variable', sans-serif;
+  --lp-mono: 'JetBrains Mono Variable', monospace;
 }
 
 html,
@@ -41,22 +67,70 @@ body {
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
 }
 
-/* Instrument-panel grid backdrop used on the landing page and control room. */
+/* Faint grid backdrop for public pages. */
 .grid-bg {
+  background-color: var(--color-ink-950);
   background-image:
-    linear-gradient(to right, rgba(236, 231, 221, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(236, 231, 221, 0.04) 1px, transparent 1px);
+    linear-gradient(to right, rgba(32, 39, 32, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(32, 39, 32, 0.045) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
+/* Page titles: the serif display face from the contract workspace. */
+.page-title {
+  font: normal clamp(30px, 3.4vw, 52px) / 1.02 var(--font-serif);
+  letter-spacing: -0.045em;
+  color: #20251d;
+}
+.page-title em {
+  font-style: italic;
+}
+
+/* App shell: light sidebar with a green active state. */
+.app-shell > aside {
+  background: #f0eee5;
+}
+.app-shell nav a[aria-current='page'] {
+  background: #e0eae1;
+  color: #154e40;
+  font-weight: 600;
+}
+.app-shell .app-menu {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .app-shell {
+    flex-direction: column;
+  }
+  .app-shell > aside {
+    width: 100%;
+  }
+  .app-shell > aside > div:last-child {
+    display: none;
+  }
+  .app-shell .app-menu {
+    display: block;
+    padding: 6px 12px;
+    border: 1px solid var(--color-ink-600);
+    border-radius: 4px;
+  }
+  .app-shell nav {
+    display: none;
+  }
+  .app-shell nav[data-open='true'] {
+    display: flex;
+    flex-direction: column;
+  }
+}
 ::selection {
-  background: rgba(53, 224, 208, 0.3);
+  background: rgba(17, 105, 88, 0.22);
 }
 
 *:focus-visible {
-  outline: 1.5px solid var(--color-cyan);
+  outline: 2px solid var(--color-cyan);
   outline-offset: 2px;
 }
 
@@ -90,7 +164,7 @@ body {
   position: absolute;
   inset: 0 auto 0 0;
   width: 40%;
-  background: linear-gradient(90deg, transparent, rgba(53, 224, 208, 0.55), transparent);
+  background: linear-gradient(90deg, transparent, rgba(17, 105, 88, 0.35), transparent);
   animation: wt-sweep 1.6s linear infinite;
 }
 
@@ -116,3 +190,16 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Softer controls everywhere except the landing page, which has its own design. */
+:where(button, input, select, textarea):not(.lp *) {
+  border-radius: 4px;
+}
+
+
+/* Button labels never break mid-word in narrow table cells. */
+:where(button):not(.lp *) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+

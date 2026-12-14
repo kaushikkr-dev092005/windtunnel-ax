@@ -16,11 +16,10 @@ export const INGEST_LIMITS = {
 };
 
 export class IngestError extends Error {
-  constructor(
-    public readonly code: string,
-    message: string,
-  ) {
+  readonly code: string;
+  constructor(code: string, message: string) {
     super(message);
+    this.code = code;
   }
 }
 

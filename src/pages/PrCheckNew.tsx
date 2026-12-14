@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, ErrorBox, Field, ModeBadge, PageHeader, Panel, Spinner, Tag, cx, inputCls } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -100,7 +100,7 @@ export function PrCheckNew() {
               {p.scenarios.map((sc) => (
                 <li key={sc.slug}>
                   <label className="flex cursor-pointer items-start gap-3 border border-ink-700 bg-ink-900 p-3 hover:border-ink-500">
-                    <input type="checkbox" checked={scenarios.includes(sc.slug)} onChange={() => setScenarios((c) => (c.includes(sc.slug) ? c.filter((x) => x !== sc.slug) : [...c, sc.slug]))} className="mt-1 accent-[#35e0d0]" />
+                    <input type="checkbox" checked={scenarios.includes(sc.slug)} onChange={() => setScenarios((c) => (c.includes(sc.slug) ? c.filter((x) => x !== sc.slug) : [...c, sc.slug]))} className="mt-1 accent-cyan" />
                     <span className="text-sm">{sc.title}</span>
                   </label>
                 </li>
@@ -113,7 +113,7 @@ export function PrCheckNew() {
                 return (
                   <li key={k}>
                     <label className={cx('flex items-start gap-3 border p-3', off ? 'cursor-not-allowed border-ink-700 opacity-60' : models.includes(k) ? 'cursor-pointer border-cyan/60 bg-cyan/5' : 'cursor-pointer border-ink-700 bg-ink-900')}>
-                      <input type="checkbox" disabled={off} checked={models.includes(k)} onChange={() => toggle(k)} className="mt-1 accent-[#35e0d0]" />
+                      <input type="checkbox" disabled={off} checked={models.includes(k)} onChange={() => toggle(k)} className="mt-1 accent-cyan" />
                       <div>
                         <div className="flex items-center gap-2 font-semibold">{MODEL_LABELS[k]?.name ?? k}{m.mode === 'SIMULATED' && <ModeBadge label="SIMULATED" />}</div>
                         <div className="font-mono text-[11px] text-mute">{m.modelId}</div>
@@ -133,7 +133,7 @@ export function PrCheckNew() {
             <p className="text-paper-dim">{2 * attempts * models.length * scenarios.length} units: before and after Ã— {models.length} model(s) Ã— {scenarios.length} task(s) Ã— {attempts} attempt(s).</p>
             {liveSelected.length > 0 && (
               <label className="flex items-start gap-2 border border-amber/40 bg-amber/5 p-3">
-                <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-[#f2b441]" />
+                <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-amber" />
                 <span>I understand this makes billable inference calls.</span>
               </label>
             )}

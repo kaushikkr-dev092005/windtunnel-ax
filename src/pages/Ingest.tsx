@@ -90,7 +90,7 @@ export function Ingest() {
                   <input className={inputCls} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.example.com/llms.txt" inputMode="url" />
                 </Field>
                 <label className="flex items-start gap-2 text-sm text-paper-dim">
-                  <input type="checkbox" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} className="mt-1 accent-[#35e0d0]" />
+                  <input type="checkbox" checked={crawl} onChange={(e) => setCrawl(e.target.checked)} className="mt-1 accent-cyan" />
                   Also fetch pages linked from this document (same host only, at most 10 pages).
                 </label>
               </>

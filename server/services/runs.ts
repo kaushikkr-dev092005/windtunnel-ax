@@ -13,6 +13,9 @@ import { DEFAULT_LIMITS, estimateCostUsd, getSpec, isSimulatedKey, listAvailabil
 import type { ModelSpec, ProviderAdapter } from '../models/types.ts';
 import { fixtureHashFor, getScenario, SCENARIOS, scenarioHash, scenarioSetHashOf, type ScenarioDef } from '../sandbox/scenarios.ts';
 import { HttpError, hashObject, seededShuffle } from '../util.ts';
+import { specFor } from '../verify/taskSpec.ts';
+import { verifyOutcome } from '../verify/verify.ts';
+import { boundJournal } from '../verify/persist.ts';
 import { audit, getContractKind, getCustomContract, loadParsed, type Actor } from './docs.ts';
 
 export interface RunRow {
@@ -54,6 +57,11 @@ export interface RunAggregates {
   outputTokens: number;
   costUsd: number | null;
   findings: number;
+  /** Independent verification: verified successes, legacy passes proven wrong, and attempts that could not be checked. */
+  verifiedPassed?: number;
+  falsePasses?: number;
+  unverified?: number;
+  legacyUnverified?: number;
   perModel: Record<string, { attempted: number; passed: number; successRate: number | null; infra: number; notRun: number; inputTokens: number; outputTokens: number; latencyMs: number; costUsd: number | null }>;
 }
 
@@ -397,6 +405,7 @@ async function finishUnit(db: Db, run: RunRow, a: FinishArgs): Promise<Outcome> 
   }
   const r = result as AgentRunResult;
   const ev = evaluateScenario(a.scenario, r.calls, r.final, r.termination);
+  const verification = verifyOutcome({ spec: specFor(a.scenario), originalOutcome: ev.outcome, calls: r.calls, final: r.final, journal: r.journal, customPath: a.scenario.custom?.fullPath, failedLegacyAssertions: ev.assertions.filter((x) => x.level === 'task' && !x.passed).map((x) => x.id) }, a.scenario.custom?.fixtures?.defaults ?? {});
   const { doc, version } = await loadParsed(db, run.version_id);
   const drift = version.parsed.drift;
   const callIds = new Map<number, string>();
@@ -408,6 +417,12 @@ async function finishUnit(db: Db, run: RunRow, a: FinishArgs): Promise<Outcome> 
       `UPDATE evaluation_metrics SET status='DONE', outcome=$2, score=$3, assertions=$4, request_count=$5, input_tokens=$6, output_tokens=$7, latency_ms=$8, cost_usd=$9,
               first_try_clean=$10, final_answer=$11, agent_summary=$12, assumptions=$13, error=$14, completed_at=now() WHERE id=$1`,
       [a.metricId, ev.outcome, ev.score.toFixed(4), JSON.stringify(ev.assertions), r.calls.filter((c) => c.tool === 'http_request').length, tokensIn, tokensOut, a.latencyMs, cost, ev.firstTryClean, r.final ? JSON.stringify(r.final.answer) : null, r.final?.summary ?? null, JSON.stringify(r.final?.assumptions ?? []), r.termination === 'submitted' ? null : JSON.stringify({ kind: 'TERMINATION', message: `Agent ended with: ${r.termination}` })],
+    );
+    await q.query('INSERT INTO effect_journals (metric_id, status, journal) VALUES ($1,$2,$3) ON CONFLICT (metric_id) DO NOTHING', [a.metricId, r.journal.status, JSON.stringify(boundJournal(r.journal))]);
+    await q.query(
+      `INSERT INTO verification_records (metric_id, evaluator_version, task_spec_id, task_spec_version, original_outcome, effective_outcome, verification, false_pass, origin, record)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'execution',$9) ON CONFLICT DO NOTHING`,
+      [a.metricId, verification.evaluatorVersion, verification.taskSpecId, verification.taskSpecVersion, verification.originalOutcome, verification.effectiveOutcome, verification.verification, verification.falsePass, JSON.stringify(verification)],
     );
     for (const f of ev.findings) {
       const att = attribute(f.category, f.signal, { drift, doc, corroboratingModels: 1, attemptedModels: 1 });
@@ -517,6 +532,14 @@ export async function computeAggregates(q: Queryable, runId: string): Promise<Ru
     p.costUsd = costs.length && costs.every((c) => c !== null) ? costs.reduce((n, c) => n + Number(c), 0) : null;
   }
   const findings = (await q.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM findings WHERE run_id=$1', [runId]))[0]?.n ?? 0;
+  const ver = (await q.query<{ verified: number; false_pass: number; unverified: number; legacy: number }>(
+    `SELECT COUNT(*) FILTER (WHERE v.verification='VERIFIED' AND v.effective_outcome='PASS')::int AS verified,
+            COUNT(*) FILTER (WHERE v.false_pass)::int AS false_pass,
+            COUNT(*) FILTER (WHERE v.verification='INSUFFICIENT_EVIDENCE' AND m.outcome IN ('PASS','PARTIAL','FAIL'))::int AS unverified,
+            COUNT(*) FILTER (WHERE v.id IS NULL AND m.outcome IN ('PASS','PARTIAL','FAIL'))::int AS legacy
+       FROM evaluation_metrics m LEFT JOIN verification_records v ON v.metric_id=m.id AND v.origin='execution' WHERE m.run_id=$1`,
+    [runId],
+  ))[0];
   const costs = rows.filter((r) => r.mode === 'LIVE').map((r) => r.cost_usd);
   return {
     attempted: attempted.length,
@@ -532,6 +555,10 @@ export async function computeAggregates(q: Queryable, runId: string): Promise<Ru
     outputTokens: rows.reduce((n, r) => n + r.output_tokens, 0),
     costUsd: costs.length && costs.every((c) => c !== null) ? costs.reduce((n, c) => n + Number(c), 0) : null,
     findings,
+    verifiedPassed: ver?.verified ?? 0,
+    falsePasses: ver?.false_pass ?? 0,
+    unverified: ver?.unverified ?? 0,
+    legacyUnverified: ver?.legacy ?? 0,
     perModel,
   };
 }

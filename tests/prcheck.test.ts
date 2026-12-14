@@ -143,6 +143,46 @@ describe('docs PR check on a team\'s own API (weather project)', () => {
     }
   }, 120_000);
 
+  it('opt-in strict verification: the weather PR is fully verified (exit 0) and the report shows the verification column', async () => {
+    const argv = workflowCommand({ WT_URL: site.url, WT_VERSION_ID: weatherVersion, sha: 'strict' });
+    argv[argv.indexOf('--diff') + 1] = 'examples/weather-docs-pr.diff';
+    const { code, out, err } = await runCli([...argv.filter((a) => a !== '--out' && a !== 'report.md'), '--strict-verification'], { WT_ADMIN_TOKEN: TOKEN });
+    expect(code, err + out).toBe(0);
+    expect(out).toContain('| Verification |');
+  }, 120_000);
+
+  it('strict verification: a head-side false pass exits 1, an unverifiable attempt exits 2, and failure wins', async () => {
+    const trace = (over: Record<string, unknown>) => ({ metricId: 'm', runId: 'r', attempt: 1, origin: 'owner', status: 'DONE', outcome: 'PASS', requestCount: 1, latencyMs: 0, inputTokens: 0, outputTokens: 0, completedAt: null, finalAnswer: null, assumptions: [], error: null, assertions: [], calls: [], findings: [], ...over });
+    const view = (head: Record<string, unknown>[]) => ({
+      experiment: { id: 'e', models: [{ key: 'doc-follower' }], scenarios: [{ slug: 's' }], attempts: 1 },
+      rows: [{ modelKey: 'doc-follower', scenario: 's', verdict: 'NO_DIFFERENCE', pairs: 1, excludedPairs: 0, unresolvedPairs: 0, newSideEffectPairs: 0 }],
+      cells: [{ variant: 'base', modelKey: 'doc-follower', scenario: 's', traces: [trace({ verification: 'VERIFIED', effectiveOutcome: 'PASS' })] }, ...head.map((h) => ({ variant: 'head', modelKey: 'doc-follower', scenario: 's', traces: [trace(h)] }))],
+      pendingUnits: [],
+    });
+    const serveView = async (v: unknown) => {
+      const s = createServer((req, res) => res.end(req.method === 'POST' ? JSON.stringify({ id: 'e' }) : req.url?.endsWith('.md') ? 'report' : JSON.stringify(v)));
+      s.listen(0, '127.0.0.1');
+      await once(s, 'listening');
+      return { s, url: `http://127.0.0.1:${(s.address() as { port: number }).port}` };
+    };
+    const cases: [Record<string, unknown>[], number][] = [
+      [[{ verification: 'VIOLATED', falsePass: true, effectiveOutcome: 'FAIL' }], 1],
+      [[{ verification: 'INSUFFICIENT_EVIDENCE', effectiveOutcome: 'PASS' }], 2],
+      [[{ verification: 'VIOLATED', falsePass: true }, { verification: 'INSUFFICIENT_EVIDENCE' }], 1],
+      [[{ verification: 'VERIFIED', effectiveOutcome: 'PASS' }], 0],
+    ];
+    for (const [head, expected] of cases) {
+      const { s, url } = await serveView(view(head));
+      try {
+        const r = await runCli(['--url', url, '--version', weatherVersion, '--diff', 'examples/weather-docs-pr.diff', '--scenarios', 's', '--strict-verification']);
+        expect(r.code, JSON.stringify(head) + r.err).toBe(expected);
+        // Without the flag, the existing exit behaviour is unchanged.
+        expect((await runCli(['--url', url, '--version', weatherVersion, '--diff', 'examples/weather-docs-pr.diff', '--scenarios', 's'])).code).toBe(0);
+      } finally {
+        s.close();
+      }
+    }
+  }, 60_000);
   it('exits 2 with a clear message when the version has no contract and no scenarios are named', async () => {
     const ing = await j(await call('POST', '/api/ingest', { name: 'No contract', inputs: [{ kind: 'paste', content: WEATHER_DOCS }] }));
     const { code, err } = await runCli(['--url', site.url, '--version', ing.versionId, '--diff', 'examples/weather-docs-pr.diff'], { WT_ADMIN_TOKEN: TOKEN });

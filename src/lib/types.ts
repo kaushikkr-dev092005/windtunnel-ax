@@ -141,7 +141,7 @@ export interface HeatmapResponse {
   versionId: string;
   rows: { id: string; label: string; detail?: string }[];
   columns: { key: string; displayName: string; modelId: string; mode: 'LIVE' | 'SIMULATED'; status: string; reason: string | null }[];
-  cells: (HeatmapCell & { state: string; dimmed: boolean; unavailable: boolean; friction: boolean })[];
+  cells: (HeatmapCell & { state: string; dimmed: boolean; unavailable: boolean; friction: boolean; falsePasses?: number; verifiedPassed?: number; unverified?: number })[];
 }
 
 export interface TraceResponse {

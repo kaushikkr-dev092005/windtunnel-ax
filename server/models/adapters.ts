@@ -42,7 +42,9 @@ function safeParse(s: string | undefined): Record<string, unknown> {
 // ---------------------------------------------------------------- Anthropic
 export class AnthropicAdapter implements ProviderAdapter {
   private client: Anthropic;
-  constructor(readonly spec: ModelSpec) {
+  readonly spec: ModelSpec;
+  constructor(spec: ModelSpec) {
+    this.spec = spec;
     this.client = new Anthropic({ maxRetries: 0, timeout: spec.timeoutMs }); // reads ANTHROPIC_API_KEY / ANTHROPIC_BASE_URL
   }
   async complete(req: TurnRequest): Promise<TurnResult> {
@@ -86,7 +88,9 @@ export class AnthropicAdapter implements ProviderAdapter {
 // ---------------------------------------------------------------- OpenAI + OpenRouter (chat completions)
 export class OpenAICompatibleAdapter implements ProviderAdapter {
   private client: OpenAI;
-  constructor(readonly spec: ModelSpec) {
+  readonly spec: ModelSpec;
+  constructor(spec: ModelSpec) {
+    this.spec = spec;
     this.client =
       spec.sdk === 'openrouter'
         ? new OpenAI({ apiKey: process.env.OPENROUTER_API_KEY, baseURL: process.env.OPENROUTER_BASE_URL, maxRetries: 0, timeout: spec.timeoutMs })
@@ -138,7 +142,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
 // ---------------------------------------------------------------- Gemini
 export class GeminiAdapter implements ProviderAdapter {
   private ai: GoogleGenAI;
-  constructor(readonly spec: ModelSpec) {
+  readonly spec: ModelSpec;
+  constructor(spec: ModelSpec) {
+    this.spec = spec;
     const baseUrl = process.env.GOOGLE_GEMINI_BASE_URL;
     this.ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY, ...(baseUrl ? { httpOptions: { baseUrl } } : {}) });
   }

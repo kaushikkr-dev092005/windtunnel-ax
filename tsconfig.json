@@ -9,6 +9,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
+    "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
     "verbatimModuleSyntax": true,

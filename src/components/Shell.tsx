@@ -15,19 +15,14 @@ const NAV = [
   { to: '/app/ingest', label: 'Ingest docs' },
   { to: '/app/contract', label: 'Bring your API' },
   { to: '/app/compare', label: 'Compare runs' },
+  { to: '/app/ax', label: 'Verification lab' },
   { to: '/app/settings', label: 'Settings' },
 ];
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <span className={cx('inline-flex items-center gap-2.5', className)}>
-      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" fill="#16191b" stroke="#2a2f33" />
-        <path d="M5 10h15c3 0 3 4 0 4M5 16h21M5 22h13c3 0 3-4 0-4" stroke="#35e0d0" strokeWidth="2" strokeLinecap="round" fill="none" />
-      </svg>
-      <span className="font-mono text-sm font-semibold tracking-[0.08em] text-paper">
-        WINDTUNNEL<span className="text-cyan"> AX</span>
-      </span>
+    <span className={className}>
+      <OxLogo />
     </span>
   );
 }
@@ -38,17 +33,17 @@ export function Shell() {
   const health = useApi<Health>('/api/health');
   const dbDown = health.error || (health.data && !health.data.ok);
   return (
-    <div className={cx("flex min-h-full flex-col md:flex-row", contract && "contract-shell")}>
-      <aside className="flex shrink-0 flex-col border-b border-ink-700 bg-ink-900 md:w-56 md:border-b-0 md:border-r">
-        <div className="border-b border-ink-700 px-4 py-4">
+    <div className={cx('app-shell flex min-h-full flex-col md:flex-row', contract && 'contract-shell')}>
+      <aside className="flex shrink-0 flex-col border-b border-ink-700 md:w-56 md:border-b-0 md:border-r">
+        <div className="flex min-h-[68px] items-center justify-between border-b border-ink-700 px-4 py-4">
           <NavLink to="/" aria-label="WindTunnel AX home">
-            {contract ? <OxLogo /> : <Logo />}
+            <OxLogo />
           </NavLink>
-          {contract && <button className="contract-menu" aria-controls="workspace-nav" aria-expanded={menu} onClick={() => setMenu(!menu)}>Navigation {menu ? "−" : "+"}</button>}
+          <button className="app-menu text-sm text-paper" aria-controls="workspace-nav" aria-expanded={menu} onClick={() => setMenu(!menu)}>Navigation {menu ? '−' : '+'}</button>
         </div>
-        <nav id="workspace-nav" data-open={menu} className="flex gap-1 overflow-x-auto p-2 md:flex-col" aria-label="Primary">
+        <nav id="workspace-nav" data-open={menu} className="flex flex-col gap-1 p-2" aria-label="Primary">
           {NAV.map((n) => (
-            <NavLink onClick={() => setMenu(false)} key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('whitespace-nowrap border-l-2 px-3 py-2 text-sm', isActive ? 'border-cyan bg-ink-800 text-paper' : 'border-transparent text-paper-dim hover:bg-ink-800 hover:text-paper')}>
+            <NavLink onClick={() => setMenu(false)} key={n.to} to={n.to} end={n.end} className={({ isActive }) => cx('whitespace-nowrap border-l-2 px-3 py-2 text-sm', isActive ? 'border-cyan text-paper' : 'border-transparent text-paper-dim hover:bg-[#e8e5da] hover:text-paper')}>
               {n.label}
             </NavLink>
           ))}

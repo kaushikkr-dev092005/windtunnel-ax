@@ -27,7 +27,7 @@ jobs:
       WT_URL: ${{ secrets.WT_URL }}
       WT_ADMIN_TOKEN: ${{ secrets.WT_ADMIN_TOKEN }}
       WT_VERSION_ID: ${{ secrets.WT_VERSION_ID }}
-      WT_PR_CHECK_SHA256: d950f667e68f1af4c147852e7ff72bd071d4479bcc3ef5222a93094b6ebedcf1
+      WT_PR_CHECK_SHA256: 7f6dc00ac626e401ae848e977f907e1a4223524c5af63161006acc0c18fffc4e
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

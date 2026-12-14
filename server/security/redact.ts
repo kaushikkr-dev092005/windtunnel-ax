@@ -13,22 +13,29 @@ const SECRET_HEADERS = new Set([
 const TEXT_PATTERNS: RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
   /\bsk_(?:live|test)_[A-Za-z0-9_]{6,}\b/g,
+  /\bwt_sandbox_key_[A-Za-z0-9_]+\b/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
   /\bAIza[0-9A-Za-z_-]{20,}\b/g,
   /\bghp_[A-Za-z0-9]{20,}\b/g,
   /\bxox[abp]-[A-Za-z0-9-]{10,}\b/g,
 ];
 
+/** Credential-looking query parameters in URLs (api_key=..., token=...). */
+const URL_SECRET_PARAM = /([?&](?:api[_-]?key|apikey|key|token|access_token|auth|signature|sig)=)[^&#\s"]+/gi;
+
 export function redactText(s: string): string {
   let out = s;
   for (const re of TEXT_PATTERNS) out = out.replace(re, '[REDACTED]');
-  return out;
+  return out.replace(URL_SECRET_PARAM, '$1[REDACTED]');
 }
+
+/** Custom authentication header names (X-Skyline-Key, X-Acme-Token, ...) are treated as secrets too. */
+const SECRET_HEADER_NAME = /(key|token|secret|auth|signature|session|password)/i;
 
 export function redactHeaders(headers: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers)) {
-    if (SECRET_HEADERS.has(k.toLowerCase())) {
+    if (SECRET_HEADERS.has(k.toLowerCase()) || (SECRET_HEADER_NAME.test(k) && !/^idempotency-key$/i.test(k))) {
       // Keep the scheme (useful for diagnosis), drop the credential.
       const scheme = /^(Bearer|Basic|Token|Digest)\s/i.exec(v)?.[1];
       out[k] = scheme ? `${scheme} [REDACTED]` : '[REDACTED]';

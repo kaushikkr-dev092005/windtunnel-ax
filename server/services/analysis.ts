@@ -120,7 +120,7 @@ export interface HeatmapResult {
   versionId: string;
   rows: { id: string; label: string; detail?: string }[];
   columns: { key: string; displayName: string; modelId: string; mode: 'LIVE' | 'SIMULATED'; status: string; reason: string | null }[];
-  cells: (HeatmapCell & { state: string; dimmed: boolean; unavailable: boolean; friction: boolean })[];
+  cells: (HeatmapCell & { state: string; dimmed: boolean; unavailable: boolean; friction: boolean; falsePasses: number; verifiedPassed: number; unverified: number })[];
 }
 
 const worst = (os: Outcome[]): Outcome => (os.includes('FAIL') ? 'FAIL' : os.includes('PARTIAL') ? 'PARTIAL' : os.includes('PASS') ? 'PASS' : os.includes('INFRA_FAILURE') ? 'INFRA_FAILURE' : 'NOT_RUN');
@@ -129,8 +129,10 @@ export async function buildHeatmap(q: Queryable, runId: string, rowsKind: Heatma
   const run = await getRun(q, runId);
   const defs = await loadRunScenarios(q, runId);
   const mrs = await q.query<{ id: string; model_key: string; model_id: string; execution_mode: 'LIVE' | 'SIMULATED'; status: string; unavailable_reason: string | null; provider: string }>('SELECT * FROM model_runs WHERE run_id=$1 ORDER BY model_key', [runId]);
-  const metrics = await q.query<{ id: string; model_run_id: string; slug: string; status: string; outcome: Outcome }>(
-    'SELECT m.id, m.model_run_id, s.slug, m.status, m.outcome FROM evaluation_metrics m JOIN test_scenarios s ON s.id=m.scenario_id WHERE m.run_id=$1',
+  // Verified attempts are shown with their effective outcome: a false pass never appears as a pass.
+  const metrics = await q.query<{ id: string; model_run_id: string; slug: string; status: string; outcome: Outcome; false_pass: boolean | null; verification: string | null }>(
+    `SELECT m.id, m.model_run_id, s.slug, m.status, COALESCE(CASE WHEN v.verification IN ('VERIFIED','VIOLATED') THEN v.effective_outcome END, m.outcome) AS outcome, v.false_pass, v.verification
+       FROM evaluation_metrics m JOIN test_scenarios s ON s.id=m.scenario_id LEFT JOIN verification_records v ON v.metric_id=m.id AND v.origin='execution' WHERE m.run_id=$1`,
     [runId],
   );
   const findings = await listFindings(q, { runId });
@@ -174,6 +176,9 @@ export async function buildHeatmap(q: Queryable, runId: string, rowsKind: Heatma
       dimmed: filtering && matched.length === 0,
       unavailable,
       friction: status === 'PASS' && fs.length > 0,
+      falsePasses: done.filter((m) => m.false_pass).length,
+      verifiedPassed: done.filter((m) => m.verification === 'VERIFIED' && m.outcome === 'PASS').length,
+      unverified: done.filter((m) => !m.verification || m.verification === 'INSUFFICIENT_EVIDENCE' || m.verification === 'LEGACY_UNVERIFIED').filter((m) => ['PASS', 'PARTIAL', 'FAIL'].includes(m.outcome)).length,
     });
   };
 

@@ -9,12 +9,13 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 
+export type SsrfCode = 'BAD_SCHEME' | 'BAD_URL' | 'BAD_PORT' | 'PRIVATE_ADDRESS' | 'DNS_FAILED' | 'REDIRECT_LIMIT' | 'TOO_LARGE' | 'BAD_CONTENT_TYPE' | 'HTTP_ERROR' | 'TIMEOUT';
+
 export class SsrfError extends Error {
-  constructor(
-    public readonly code: 'BAD_SCHEME' | 'BAD_URL' | 'BAD_PORT' | 'PRIVATE_ADDRESS' | 'DNS_FAILED' | 'REDIRECT_LIMIT' | 'TOO_LARGE' | 'BAD_CONTENT_TYPE' | 'HTTP_ERROR' | 'TIMEOUT',
-    message: string,
-  ) {
+  readonly code: SsrfCode;
+  constructor(code: SsrfCode, message: string) {
     super(message);
+    this.code = code;
   }
 }
 

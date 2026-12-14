@@ -27,7 +27,7 @@ export function PublicExperiment() {
           <>
             <div className="mb-6 border-b border-ink-700 pb-5">
               <div className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-cyan">Recorded experiment</div>
-              <h1 className="max-w-4xl text-3xl font-semibold leading-tight tracking-tight">{exp.data.experiment.title}</h1>
+              <h1 className="page-title max-w-5xl">{exp.data.experiment.title}</h1>
               <p className="mt-2 max-w-3xl text-sm text-paper-dim">
                 {experimentIntro(exp.data.experiment)} The sandbox recorded each request and checked it against the API contract.
               </p>

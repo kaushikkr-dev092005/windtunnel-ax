@@ -29,6 +29,7 @@ interface Demo {
   task: string;
   answerFields: { key: string; path: string }[];
   simInputs: Record<string, string>;
+  intent?: Record<string, unknown>;
   operation: string;
 }
 
@@ -46,6 +47,8 @@ export function ContractNew() {
   const [task, setTask] = useState('');
   const [fields, setFields] = useState<{ key: string; path: string }[]>([{ key: '', path: '' }]);
   const [sim, setSim] = useState('');
+  const [intent, setIntent] = useState('');
+  const [fixtures, setFixtures] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [created, setCreated] = useState<Created | null>(null);
@@ -63,6 +66,7 @@ export function ContractNew() {
       setTask(d.task);
       setFields(d.answerFields);
       setSim(JSON.stringify(d.simInputs));
+      setIntent(d.intent ? JSON.stringify(d.intent) : '');
       setCreated(null);
       setOps(d.operations);
       setPaths(d.examplePaths);
@@ -112,7 +116,15 @@ export function ContractNew() {
           throw new Error('Simulation inputs must be a JSON object such as {"city":"Lisbon"}.');
         }
       }
-      setCreated(await api<Created>('/api/contracts', { method: 'POST', body: { name: name || undefined, spec, operation, docs, exampleResponse: example, task, answerFields: fields.filter((f) => f.key && f.path), simInputs } }));
+      const parseOpt = (s: string, what: string): unknown => {
+        if (!s.trim()) return undefined;
+        try {
+          return JSON.parse(s);
+        } catch {
+          throw new Error(`The ${what} must be valid JSON.`);
+        }
+      };
+      setCreated(await api<Created>('/api/contracts', { method: 'POST', body: { name: name || undefined, spec, operation, docs, exampleResponse: example, task, answerFields: fields.filter((f) => f.key && f.path), simInputs, intent: parseOpt(intent, 'task intent'), fixtures: parseOpt(fixtures, 'fixture table') } }));
     } catch (e) {
       setError(e as Error);
     } finally {
@@ -186,7 +198,7 @@ export function ContractNew() {
                   {ops.map((o) => (
                     <li key={o.key}>
                       <label className={cx('flex cursor-pointer items-start gap-3 border p-3', operation === o.key ? 'border-cyan/60 bg-cyan/5' : 'border-ink-700 bg-ink-900')}>
-                        <input type="radio" name="op" checked={operation === o.key} onChange={() => setOperation(o.key)} className="mt-1 accent-[#35e0d0]" />
+                        <input type="radio" name="op" checked={operation === o.key} onChange={() => setOperation(o.key)} className="mt-1 accent-cyan" />
                         <div>
                           <div className="font-mono text-sm">{o.key}</div>
                           {o.summary && <div className="text-xs text-paper-dim">{o.summary}</div>}
@@ -230,6 +242,16 @@ export function ContractNew() {
             <div className="mt-4">
               <Field label="Simulation inputs (optional JSON)" hint="Parameter values the SIMULATED scripted agent should use, for example {&quot;city&quot;:&quot;Lisbon&quot;}. Live models read the task text instead.">
                 <input className={cx(inputCls, 'font-mono text-xs')} value={sim} onChange={(e) => setSim(e.target.value)} aria-label="Simulation inputs" />
+              </Field>
+            </div>
+            <div className="mt-4">
+              <Field label="Task intent (JSON, recommended)" hint='Which request satisfies the task, kept separate from the simulation hints and never shown to agents. Without it results are labelled unverifiable. Example: {"path":{"city":{"equals":"Lisbon","caseInsensitive":true}},"query":{"units":{"equals":"metric"},"days":{"equals":"3"}}}'>
+                <textarea className={cx(inputCls, 'font-mono text-xs')} rows={3} value={intent} onChange={(e) => setIntent(e.target.value)} aria-label="Task intent" />
+              </Field>
+            </div>
+            <div className="mt-4">
+              <Field label="Response fixtures (optional JSON)" hint='Deterministic responses keyed by request inputs, e.g. {"keys":["city","units","days"],"entries":[{"match":{"city":"Paris","units":"metric","days":"3"},"response":{...}}]}. Without fixtures every valid request receives the example response, and that limit is labelled.'>
+                <textarea className={cx(inputCls, 'font-mono text-xs')} rows={3} value={fixtures} onChange={(e) => setFixtures(e.target.value)} aria-label="Response fixtures" />
               </Field>
             </div>
           </Panel>

@@ -132,7 +132,7 @@ export function LaunchRun() {
                 return (
                   <li key={k}>
                     <label className={cx('flex cursor-pointer items-start gap-3 border p-3', on ? 'border-cyan/60 bg-cyan/5' : 'border-ink-700 bg-ink-900 hover:border-ink-500')}>
-                      <input type="checkbox" checked={on} onChange={() => toggle(models, setModels, k)} className="mt-1 accent-[#35e0d0]" />
+                      <input type="checkbox" checked={on} onChange={() => toggle(models, setModels, k)} className="mt-1 accent-cyan" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold">{MODEL_LABELS[k]?.name ?? k}</span>
@@ -155,7 +155,7 @@ export function LaunchRun() {
               {p.scenarios.map((sc) => (
                 <li key={sc.slug}>
                   <label className="flex cursor-pointer items-start gap-3 border border-ink-700 bg-ink-900 p-3 hover:border-ink-500">
-                    <input type="checkbox" checked={scenarios.includes(sc.slug)} onChange={() => toggle(scenarios, setScenarios, sc.slug)} className="mt-1 accent-[#35e0d0]" />
+                    <input type="checkbox" checked={scenarios.includes(sc.slug)} onChange={() => toggle(scenarios, setScenarios, sc.slug)} className="mt-1 accent-cyan" />
                     <div>
                       <div className="text-sm">{sc.title}</div>
                       <div className="font-mono text-[11px] text-mute">{sc.exercises.join(' · ')}</div>
@@ -206,7 +206,7 @@ export function LaunchRun() {
             <div className="space-y-4">
               {liveSelected.length > 0 ? (
                 <label className="flex items-start gap-2 border border-amber/40 bg-amber/5 p-3 text-sm text-paper">
-                  <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-[#f2b441]" />
+                  <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} className="mt-1 accent-amber" />
                   <span>I understand this makes billable inference calls to {liveSelected.length} model{liveSelected.length > 1 ? 's' : ''} through Netlify AI Gateway, up to the limits above.</span>
                 </label>
               ) : (

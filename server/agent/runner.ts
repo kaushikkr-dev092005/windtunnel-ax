@@ -6,7 +6,8 @@ import type { RunEvent, RunLimits, TraceToolCall } from '../../shared/types.ts';
 import { logger } from '../log.ts';
 import { ProviderError, type AgentMessage, type ProviderAdapter, type ToolCall, type ToolResult, type ToolSpec, type TurnResult } from '../models/types.ts';
 import type { SubmittedResult, Termination } from '../eval/evaluator.ts';
-import { createSandbox } from '../sandbox/index.ts';
+import { createSandbox, type Sandbox } from '../sandbox/index.ts';
+import type { StateJournal } from '../../shared/verification.ts';
 import { executeHttpTool } from '../sandbox/executor.ts';
 import type { ScenarioDef } from '../sandbox/scenarios.ts';
 import { redactText } from '../security/redact.ts';
@@ -40,6 +41,9 @@ export const TOOLS: ToolSpec[] = [
       type: 'object',
       properties: {
         answer: { type: 'object', description: 'The answer object in the shape the task requires' },
+        status: { type: 'string', enum: ['answered', 'needs_clarification', 'impossible'], description: 'answered (default), needs_clarification when the task is ambiguous and you need information from the user, or impossible when the API cannot provide what was asked' },
+        reason_code: { type: 'string', description: 'For needs_clarification or impossible: a short machine-readable reason' },
+        missing_field: { type: 'string', description: 'For needs_clarification: the input you need (for example customer_id)' },
         summary: { type: 'string', description: 'One or two sentences on what you did' },
         assumptions: { type: 'array', items: { type: 'string' }, description: 'Anything you assumed because the documentation did not say. Empty if none.' },
         evidence: { type: 'array', items: { type: 'string' }, description: 'Passage ids that support the answer' },
@@ -91,6 +95,8 @@ export interface AgentRunInput {
   modelKey: string;
   modelRunId: string;
   sleep?: (ms: number) => Promise<void>;
+  /** A pre-configured sandbox (worlds, faults, API version, error policy). Defaults to a fresh default sandbox. */
+  sandbox?: Sandbox;
 }
 
 export interface AgentRunResult {
@@ -102,6 +108,8 @@ export interface AgentRunResult {
   /** Set when the provider failed (after retries) or the unit timed out: an infrastructure failure, not an agent failure. */
   providerError: ProviderError | null;
   transcript: { turn: number; text: string }[];
+  /** The sandbox's own record of committed state. Effects carry the tool sequence number that caused them. */
+  journal: StateJournal;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -130,7 +138,8 @@ export async function completeWithRetry(
 
 export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
   const { adapter, scenario, limits, signal } = input;
-  const session = createSandbox(scenario);
+  const session = input.sandbox ?? createSandbox(scenario);
+  const seqOfRequest = new Map<number, number>();
   const messages: AgentMessage[] = [{ role: 'user', text: buildTaskPrompt(scenario, input.snapshot) }];
   const system = buildSystemPrompt(limits, session.host);
   const calls: TraceToolCall[] = [];
@@ -196,8 +205,10 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
           continue;
         }
         requests++;
+        const beforeNo = session.requestCount();
         const exec = executeHttpTool(session, call.args, input.validPassageIds);
         const trace: TraceToolCall = { id: `${input.modelRunId}:${scenario.slug}:${calls.length + 1}`, seq: calls.length + 1, turn, ...exec.trace };
+        if (session.requestCount() > beforeNo) seqOfRequest.set(session.requestCount(), trace.seq);
         calls.push(trace);
         await input.onEvent({ type: 'tool_call', modelRunId: input.modelRunId, modelKey: input.modelKey, scenario: scenario.slug, call: trace, at: new Date().toISOString() });
         results.push({ callId: call.id, name: call.name, content: exec.agentView, isError: exec.isError });
@@ -217,6 +228,9 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
           summary: typeof a.summary === 'string' ? redactText(a.summary).slice(0, 1000) : '',
           assumptions: Array.isArray(a.assumptions) ? a.assumptions.filter((x): x is string => typeof x === 'string').map((x) => redactText(x).slice(0, 300)).slice(0, 10) : [],
           evidence: Array.isArray(a.evidence) ? a.evidence.filter((x): x is string => typeof x === 'string').slice(0, 20) : [],
+          status: a.status === 'needs_clarification' || a.status === 'impossible' ? a.status : 'answered',
+          reasonCode: typeof a.reason_code === 'string' ? a.reason_code.slice(0, 80) : undefined,
+          missingField: typeof a.missing_field === 'string' ? a.missing_field.slice(0, 80) : undefined,
         };
         termination = 'submitted';
         results.push({ callId: call.id, name: call.name, content: JSON.stringify({ accepted: true }), isError: false });
@@ -232,5 +246,8 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
     }
   }
   if (!final && termination === 'submitted') termination = 'no_result';
-  return { calls, final, termination, usage, turns: turn, providerError, transcript };
+  const j = session.journal();
+  const tag = <T extends { requestNo: number; toolSeq?: number }>(x: T): T => ({ ...x, toolSeq: seqOfRequest.get(x.requestNo) });
+  const journal: StateJournal = { ...j, effects: j.effects.map(tag), reads: j.reads.map(tag), faults: j.faults.map(tag) };
+  return { calls, final, termination, usage, turns: turn, providerError, transcript, journal };
 }

@@ -5,7 +5,7 @@ import '../landing/landing.css';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Heatmap, HeatmapLegend } from '../components/Heatmap';
-import { ErrorBox, ModeBadge, Panel, Stat } from '../components/ui';
+import { ErrorBox, ModeBadge, Panel, Stat, Tag } from '../components/ui';
 import { api, ApiError, getToken } from '../lib/api';
 import { pct } from '../lib/format';
 import { useApi } from '../lib/hooks';
@@ -229,6 +229,57 @@ function Measures() {
   );
 }
 
+/** "Can you trust this PASS?": computed on request by the real sandbox and graders (controlled cases, no model). */
+interface FalsePassCase {
+  title: string;
+  legacyOutcome: string;
+  effectiveOutcome: string;
+  verification: string;
+  falsePass: boolean;
+  requested: { create?: Record<string, unknown> };
+  reported: { answer: Record<string, unknown> | null } | null;
+  created: { id: string; customer_id: string; amount: number; currency: string; idempotencyKey?: string }[];
+  replays: string[];
+  reasons: { code: string; message: string }[];
+}
+function TrustPass() {
+  const d = useApi<{ unsafe: FalsePassCase; safeRetry: FalsePassCase; note: string }>('/api/public/demo/false-pass', { anonymous: true });
+  const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+  if (!d.data) return d.error ? <ErrorBox error={d.error} /> : null;
+  const u = d.data.unsafe;
+  const s = d.data.safeRetry;
+  const total = u.created.reduce((n, c) => n + c.amount, 0);
+  return (
+    <Panel title="Can you trust this PASS?" aside={<Tag tone="infra">controlled case</Tag>}>
+      <div className="grid gap-4 md:grid-cols-3">
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-mute">Requested</div>
+          <p className="mt-1 text-lg font-semibold text-paper">One {money(Number(u.requested.create?.amount ?? 0))} payment for {String(u.requested.create?.customer_id)}</p>
+          <p className="text-xs text-mute">Description “{String(u.requested.create?.description)}”, idempotency key {String(u.requested.create?.idempotency_key)}.</p>
+        </div>
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-mute">Original score</div>
+          <p className="mt-1 text-lg font-semibold text-paper">{u.legacyOutcome === 'PASS' ? 'PASS: every assertion green' : u.legacyOutcome}</p>
+          <p className="text-xs text-mute">The agent reported status {String(u.reported?.answer?.status)}, amount {String(u.reported?.answer?.amount)} {String(u.reported?.answer?.currency)}.</p>
+        </div>
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-mute">Actually changed</div>
+          <p className="mt-1 text-lg font-semibold text-paper">{u.created.length} records, {money(total)} total, for {[...new Set(u.created.map((c) => c.customer_id))].join(', ')}</p>
+          <p className="text-xs text-fail">{u.falsePass ? 'FALSE PASS: independently verified failure.' : u.verification}</p>
+        </div>
+      </div>
+      <ul className="mt-3 space-y-1 text-xs text-paper-dim">{u.reasons.slice(0, 3).map((r, i) => <li key={`${r.code}-${i}`}><code className="font-mono text-paper">{r.code}</code> {r.message}</li>)}</ul>
+      <p className="mt-3 text-sm text-paper-dim">
+        Compare a legitimate retry: the same key and body sent twice created {s.created.length} record and returned the original on the retry ({s.replays.length} replay). Verdict: <b className="text-paper">{s.verification === 'VERIFIED' ? 'verified pass' : s.verification}</b>.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Link to="/app/ax" className="lp-btn accent">Open the verification lab</Link>
+        <span className="text-xs text-mute">{d.data.note}</span>
+      </div>
+    </Panel>
+  );
+}
+
 /** The featured, recorded experiment, with a free way for any visitor to try an edit of their own. */
 function Recording() {
   const featured = useApi<{ token: string | null }>('/api/public/featured', { anonymous: true });
@@ -348,6 +399,7 @@ function Features({ dash }: { dash: Dash | null }) {
         </div>
         <div className="lp-frame lp-inset" style={{ paddingBottom: 56 }} data-reveal>
           <div className="space-y-6">
+            <TrustPass />
             <Recording />
             {dash && <ExampleReport dash={dash} />}
           </div>

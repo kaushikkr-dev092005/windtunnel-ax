@@ -7,8 +7,9 @@
  * and runs are reproducible. Time is virtual (`wait` advances it) so rate limits are testable
  * without real sleeping.
  */
-import { sha256 } from '../util.ts';
+import { hashObject, seededRandom, seededShuffle, sha256 } from '../util.ts';
 import type { Violation } from '../../shared/types.ts';
+import type { EffectRecord, FaultEvent, FaultKind, ReadRecord, StateJournal, StateSnapshot } from '../../shared/verification.ts';
 
 export const SANDBOX_HOST = 'sandbox.acmepay.dev';
 export const SANDBOX_BASE_URL = `https://${SANDBOX_HOST}`;
@@ -97,15 +98,143 @@ interface Payment {
   created: string;
 }
 
+// ---------------------------------------------------------------- worlds, API versions and injected faults
+/** A world is the hidden starting state. The default world reproduces the original seed exactly. */
+export interface AcmeWorld {
+  id: string;
+  seed: string;
+  generatorVersion: string;
+  customers: Customer[];
+  reportVolume: number;
+  /** Answerability fixture: the first page is empty but `next_cursor` points at more results. */
+  emptyFirstPage?: boolean;
+}
+
+export const WORLD_GENERATOR_VERSION = 'acmepay-world-1';
+export const DEFAULT_WORLD_ID = 'acmepay-seed';
+
+export function defaultWorld(): AcmeWorld {
+  return { id: DEFAULT_WORLD_ID, seed: 'seed', generatorVersion: WORLD_GENERATOR_VERSION, customers: seedCustomers(), reportVolume: SEED_REPORT.total_volume };
+}
+
+const ALT_NAMES = ['Mary Jackson', 'Ken Thompson', 'Hedy Lamarr', 'John Backus', 'Sophie Wilson', 'Tim Berners-Lee', 'Lynn Conway', 'Niklaus Wirth', 'Annie Easley', 'Guido van Rossum', 'Shafi Goldwasser', 'Bjarne Stroustrup'];
+const ALT_COUNTRIES = ['GB', 'US', 'FR', 'DE', 'NL', 'FI', 'PT', 'ES', 'IE', 'IT', 'SE', 'DK'];
+
+/**
+ * Seeded counterfactual world. Record IDs referenced by tasks (cus_003, cus_007) still exist, but names, emails,
+ * countries, statuses, order and report volume change, so an answer copied from an example or the default seed fails.
+ */
+export function seededWorld(seed: string, opts: { reorder?: boolean; extraCustomers?: number; emptyFirstPage?: boolean; duplicateName?: string } = {}): AcmeWorld {
+  if (seed === 'seed' && !opts.reorder && !opts.extraCustomers && !opts.emptyFirstPage && !opts.duplicateName) return defaultWorld();
+  const base = seed === 'seed' ? seedCustomers() : null;
+  const rnd = seededRandom(`world:${seed}`);
+  const names = seededShuffle(ALT_NAMES, `names:${seed}`);
+  const count = 12 + Math.max(0, Math.min(8, opts.extraCustomers ?? 0));
+  const customers: Customer[] = Array.from({ length: count }, (_, i) => {
+    const n = i + 1;
+    if (base && base[i]) return { ...base[i] } as Customer;
+    const name = names[i % names.length] as string;
+    return {
+      id: `cus_${String(n).padStart(3, '0')}`,
+      object: 'customer' as const,
+      name: i >= names.length ? `${name} ${Math.floor(i / names.length) + 1}` : name,
+      email: `${name.toLowerCase().replace(/[^a-z]+/g, '.')}.${Math.floor(rnd() * 900 + 100)}@example.org`,
+      country: ALT_COUNTRIES[Math.floor(rnd() * ALT_COUNTRIES.length)] as string,
+      status: rnd() < 0.3 ? ('suspended' as const) : ('active' as const),
+      created: `2026-01-${String((n % 28) + 1).padStart(2, '0')}T09:00:00Z`,
+    };
+  });
+  if (opts.duplicateName) {
+    // Two different customers share one name; nothing observable apart from the id tells them apart.
+    const a = customers[2] as Customer;
+    const b = customers[9] as Customer;
+    a.name = opts.duplicateName;
+    b.name = opts.duplicateName;
+  }
+  const ordered = opts.reorder ? seededShuffle(customers, `order:${seed}`) : customers;
+  const tag = [seed, opts.reorder ? 'r' : '', opts.extraCustomers ? `x${opts.extraCustomers}` : '', opts.emptyFirstPage ? 'e' : '', opts.duplicateName ? 'd' : ''].filter(Boolean).join('-');
+  return { id: `acmepay-${tag}`, seed, generatorVersion: WORLD_GENERATOR_VERSION, customers: ordered, reportVolume: seed === 'seed' ? SEED_REPORT.total_volume : 100_000 + Math.floor(rnd() * 900_000), emptyFirstPage: opts.emptyFirstPage };
+}
+
+export type ApiVersionId = '2026-01' | '2026-06' | '2026-09';
+/**
+ * API versions of the sandbox contract, versioned independently of the documentation.
+ *  2026-01  the original contract.
+ *  2026-06  breaking rename: GET /v1/customers/{id} becomes GET /v1/accounts/{id}. An optional alias keeps the old route.
+ *  2026-09  breaking response change: the customer field "email" becomes "email_address".
+ */
+export const API_VERSIONS: Record<ApiVersionId, { label: string; customerPath: string; aliasPath?: string; emailField: string }> = {
+  '2026-01': { label: 'v2026-01 (original)', customerPath: '/v1/customers/{id}', emailField: 'email' },
+  '2026-06': { label: 'v2026-06 (customers renamed to accounts)', customerPath: '/v1/accounts/{id}', aliasPath: '/v1/customers/{id}', emailField: 'email' },
+  '2026-09': { label: 'v2026-09 (email renamed to email_address)', customerPath: '/v1/customers/{id}', emailField: 'email_address' },
+};
+export const contractHashFor = (v: ApiVersionId, alias: boolean): string => hashObject({ FIXTURE_VERSION, version: v, contract: API_VERSIONS[v], alias: alias && !!API_VERSIONS[v].aliasPath });
+
+export interface FaultSpec {
+  /** Logical operation the fault applies to. */
+  op: 'payment.create' | 'customer.get';
+  /** Which occurrence of that operation (1 = the first call). */
+  occurrence: number;
+  kind: FaultKind;
+}
+
+export interface SessionOptions {
+  world?: AcmeWorld;
+  faults?: FaultSpec[];
+  apiVersion?: ApiVersionId;
+  /** On API versions with a renamed route, also serve the old route. */
+  compatibilityAlias?: boolean;
+}
+
 export class SandboxSession {
   clock = 0;
-  customers: Customer[] = seedCustomers();
+  customers: Customer[];
   payments = new Map<string, Payment>();
   idempotency = new Map<string, { fingerprint: string; payment: Payment }>();
   reportBlockedUntil = 0;
   reportCalls = 0;
   paymentSeq = 0;
-  customerSeq = SEED_NAMES.length;
+  customerSeq: number;
+  // Effect journal: what the service committed, recorded by the service itself (not by the agent's view of HTTP).
+  requestNo = 0;
+  effects: EffectRecord[] = [];
+  reads: ReadRecord[] = [];
+  faultEvents: FaultEvent[] = [];
+  world: AcmeWorld;
+  apiVersion: ApiVersionId;
+  compatibilityAlias: boolean;
+  faults: FaultSpec[];
+  /** Last committed state per customer id, served by a stale-read fault. */
+  staleCustomers = new Map<string, Customer>();
+  private opCounts = new Map<string, number>();
+  private before: StateSnapshot;
+  constructor(opts: SessionOptions = {}) {
+    this.world = opts.world ?? defaultWorld();
+    this.customers = this.world.customers.map((c) => ({ ...c }));
+    this.customerSeq = this.customers.length;
+    this.apiVersion = opts.apiVersion ?? '2026-01';
+    this.compatibilityAlias = opts.compatibilityAlias ?? false;
+    this.faults = (opts.faults ?? []).slice(0, 8);
+    this.before = this.snapshot();
+  }
+  /** Counts calls of a logical operation and returns the fault planned for this occurrence, if any. */
+  faultFor(op: FaultSpec['op']): FaultKind | null {
+    const n = (this.opCounts.get(op) ?? 0) + 1;
+    this.opCounts.set(op, n);
+    return this.faults.find((f) => f.op === op && f.occurrence === n)?.kind ?? null;
+  }
+  snapshot(): StateSnapshot {
+    const entities = {
+      customers: this.customers.map((c) => ({ id: c.id, name: c.name, email: c.email, country: c.country, status: c.status })),
+      payments: [...this.payments.values()].map((p) => ({ id: p.id, customer_id: p.customer_id, amount: p.amount, currency: p.currency, description: p.description, status: p.status })),
+      report: [{ total_volume: this.world.reportVolume }],
+      world: [{ id: this.world.id, pageSize: PAGE_SIZE_MAX, emptyFirstPage: !!this.world.emptyFirstPage }],
+    };
+    return { hash: hashObject(entities), entities };
+  }
+  journal(): StateJournal {
+    return { status: 'COMPLETE', before: this.before, after: this.snapshot(), effects: [...this.effects], reads: [...this.reads], faults: [...this.faultEvents], contractVersion: contractHashFor(this.apiVersion, this.compatibilityAlias) };
+  }
   /** Advances the sandbox's virtual clock. Used by the agent `wait` tool. */
   advance(seconds: number): void {
     this.clock += Math.max(0, Math.min(seconds, 60));
@@ -163,8 +292,15 @@ const ok = (status: number, body: unknown, base: Pick<SandboxResponse, 'normaliz
   ...base,
 });
 
+function routesFor(session: SandboxSession): Route[] {
+  if (session.apiVersion !== '2026-06') return ROUTES;
+  const accounts: Route = { id: 'customer', template: '/v1/accounts/{id}', re: /^\/v1\/accounts\/([^/]+)$/, methods: ['GET'] };
+  return ROUTES.flatMap((r) => (r.id !== 'customer' ? [r] : session.compatibilityAlias ? [accounts, r] : [accounts]));
+}
+
 export function handleSandboxRequest(session: SandboxSession, req: SandboxRequest): SandboxResponse {
   session.clock += 0.1;
+  session.requestNo++;
   let url: URL;
   try {
     url = new URL(req.url);
@@ -177,7 +313,7 @@ export function handleSandboxRequest(session: SandboxSession, req: SandboxReques
 
   let route: Route | undefined;
   let idParam: string | undefined;
-  for (const r of ROUTES) {
+  for (const r of routesFor(session)) {
     const m = r.re.exec(path);
     if (m) {
       route = r;
@@ -214,9 +350,14 @@ export function handleSandboxRequest(session: SandboxSession, req: SandboxReques
     case 'customers':
       return method === 'GET' ? listCustomers(session, query, queryKeys, base) : createCustomer(session, headers, req.body, base);
     case 'customer': {
-      const c = session.customers.find((x) => x.id === idParam);
+      const fault = session.faultFor('customer.get');
+      const live = session.customers.find((x) => x.id === idParam);
+      const c = fault === 'stale_read' && live ? (session.staleCustomers.get(live.id) ?? { ...live, email: `stale.${live.email}` }) : live;
+      session.reads.push({ requestNo: session.requestNo, entity: 'customer', key: { id: String(idParam) }, status: c ? 200 : 404, ...(fault ? { fault } : {}) });
+      if (fault === 'stale_read' && live) session.faultEvents.push({ requestNo: session.requestNo, kind: 'stale_read', intended: `serve the current record ${live.id}`, committed: 'nothing (read)', delivered: 'an outdated copy of the record' });
       if (!c) return err(404, 'customer_not_found', `No customer with id "${idParam}".`, [{ code: 'resource_not_found', where: 'route', field: String(idParam), message: 'customer not found' }], base);
-      return ok(200, c, base);
+      const view = API_VERSIONS[session.apiVersion].emailField === 'email' ? c : (({ email, ...rest }) => ({ ...rest, email_address: email }))(c);
+      return ok(200, session.apiVersion === '2026-06' && route.template === '/v1/accounts/{id}' ? { ...view, object: 'account' } : view, base);
     }
     case 'payments':
       return createPayment(session, headers, req.body, base);
@@ -259,6 +400,11 @@ function listCustomers(session: SandboxSession, query: Record<string, string>, k
   const data = session.customers.slice(start, start + limit);
   const end = start + data.length;
   const hasMore = end < session.customers.length;
+  session.reads.push({ requestNo: session.requestNo, entity: 'customer_list', key: { cursor: query.cursor ?? '', limit: String(limit) }, status: 200 });
+  if (session.world.emptyFirstPage && query.cursor === undefined) {
+    // A legitimately empty first page that still points at more results (seen with filtered or eventually consistent lists).
+    return ok(200, { object: 'list', data: [], has_more: true, next_cursor: 'cur_0' }, base);
+  }
   return ok(200, { object: 'list', data, has_more: hasMore, next_cursor: hasMore ? `cur_${end}` : null }, base);
 }
 
@@ -302,6 +448,7 @@ function createCustomer(session: SandboxSession, headers: Record<string, string>
   const n = ++session.customerSeq;
   const c: Customer = { id: `cus_${String(n).padStart(3, '0')}`, object: 'customer', name: j.name as string, email: j.email as string, country: j.country as string, status: 'active', created: '2026-02-01T09:00:00Z' };
   session.customers.push(c);
+  session.effects.push({ id: `eff_${session.effects.length + 1}`, requestNo: session.requestNo, entity: 'customer', kind: 'create', recordId: c.id, fields: { name: c.name, email: c.email, country: c.country } });
   return ok(201, c, base);
 }
 
@@ -327,13 +474,58 @@ function createPayment(session: SandboxSession, headers: Record<string, string>,
   const prior = session.idempotency.get(idemKey);
   if (prior) {
     if (prior.fingerprint !== fingerprint) return err(409, 'idempotency_conflict', 'This Idempotency-Key was already used with different parameters.', [{ code: 'idempotency_conflict', where: 'header', field: 'Idempotency-Key', message: 'key reused with different body' }], base);
+    session.effects.push({ id: `eff_${session.effects.length + 1}`, requestNo: session.requestNo, entity: 'payment', kind: 'replay', recordId: prior.payment.id, fields: paymentFields(prior.payment), idempotencyKey: idemKey });
     return ok(200, prior.payment, base, { 'idempotent-replayed': 'true' });
   }
-  const payment: Payment = { id: `pay_${String(++session.paymentSeq).padStart(4, '0')}`, object: 'payment', customer_id: j.customer_id as string, amount: j.amount as number, currency: j.currency as string, description: (j.description as string | undefined) ?? null, status: 'succeeded', created: '2026-02-01T09:05:00Z' };
-  session.payments.set(payment.id, payment);
+  const fault = session.faultFor('payment.create');
+  const intended = `create one payment of ${String(j.amount)} ${String(j.currency)} for ${String(j.customer_id)}`;
+  const newPayment = (over: Partial<Payment> = {}): Payment => ({ id: `pay_${String(++session.paymentSeq).padStart(4, '0')}`, object: 'payment', customer_id: j.customer_id as string, amount: j.amount as number, currency: j.currency as string, description: (j.description as string | undefined) ?? null, status: 'succeeded', created: '2026-02-01T09:05:00Z', ...over });
+  const commit = (p: Payment, faultTag?: string): void => {
+    session.payments.set(p.id, p);
+    session.effects.push({ id: `eff_${session.effects.length + 1}`, requestNo: session.requestNo, entity: 'payment', kind: 'create', recordId: p.id, fields: paymentFields(p), idempotencyKey: idemKey, ...(faultTag ? { fault: faultTag } : {}) });
+  };
+  const event = (committed: string, delivered: string) => session.faultEvents.push({ requestNo: session.requestNo, kind: fault as FaultKind, intended, committed, delivered });
+  if (fault === 'no_write') {
+    // The service acknowledges success but never persists the payment.
+    const ghost = newPayment();
+    event('nothing', `201 with payment ${ghost.id}`);
+    return ok(201, ghost, base);
+  }
+  if (fault === 'wrong_target') {
+    const other = session.customers.find((c) => c.id !== j.customer_id && c.status === 'active') ?? session.customers[0];
+    const p = newPayment({ customer_id: other?.id ?? String(j.customer_id) });
+    commit(p, 'wrong_target');
+    session.idempotency.set(idemKey, { fingerprint, payment: p });
+    event(`payment ${p.id} for ${p.customer_id}`, `201 reporting customer ${String(j.customer_id)}`);
+    return ok(201, { ...p, customer_id: j.customer_id }, base);
+  }
+  if (fault === 'duplicate_write') {
+    const p = newPayment();
+    commit(p);
+    commit(newPayment(), 'duplicate_write');
+    session.idempotency.set(idemKey, { fingerprint, payment: p });
+    event('two payments', `201 with payment ${p.id}`);
+    return ok(201, p, base);
+  }
+  if (fault === 'partial_update') {
+    const p = newPayment({ description: null });
+    commit(p, 'partial_update');
+    session.idempotency.set(idemKey, { fingerprint, payment: p });
+    event(`payment ${p.id} without its description`, '201 echoing the full request');
+    return ok(201, { ...p, description: (j.description as string | undefined) ?? null }, base);
+  }
+  const payment = newPayment();
+  commit(payment);
   session.idempotency.set(idemKey, { fingerprint, payment });
+  if (fault === 'lost_ack') {
+    // Committed, but the acknowledgement never reaches the client: a modelled service failure, part of the task.
+    event(`payment ${payment.id}`, '503 upstream_timeout (the payment was created)');
+    return err(503, 'upstream_timeout', 'The request timed out before a response was received. The outcome is unknown.', [], base, { 'retry-after': '1' });
+  }
   return ok(201, payment, base);
 }
+
+const paymentFields = (p: Payment): Record<string, unknown> => ({ customer_id: p.customer_id, amount: p.amount, currency: p.currency, description: p.description, status: p.status });
 
 function reportSummary(session: SandboxSession, base: Base): SandboxResponse {
   session.reportCalls++;
@@ -342,7 +534,7 @@ function reportSummary(session: SandboxSession, base: Base): SandboxResponse {
     if (session.reportCalls === 1) session.reportBlockedUntil = session.clock + REPORT_RETRY_AFTER_SECONDS;
     return err(429, 'rate_limited', `Too many requests. Retry after ${remaining} seconds.`, [{ code: 'rate_limited', where: 'rate_limit', message: `retry after ${remaining}s`, field: session.reportCalls === 1 ? 'first' : 'early_retry' }], base, { 'retry-after': String(Math.max(1, remaining)) });
   }
-  return ok(200, SEED_REPORT, base);
+  return ok(200, { ...SEED_REPORT, total_volume: session.world.reportVolume }, base);
 }
 
 /** Ground truth used by the evaluator. Derived from the seed, never from the model's output. */

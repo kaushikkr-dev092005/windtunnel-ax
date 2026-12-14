@@ -24,8 +24,8 @@ export function Button({ variant = 'ghost', small, className, ...p }: BtnProps) 
   const base = 'inline-flex items-center justify-center gap-2 border font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
   const size = small ? 'px-2.5 py-1 text-xs' : 'px-4 py-2 text-sm';
   const v = {
-    primary: 'border-cyan bg-cyan text-ink-950 hover:bg-[#5cf0e1]',
-    amber: 'border-amber bg-amber text-ink-950 hover:bg-[#ffc85e]',
+    primary: 'border-[#263429] bg-[#263429] text-[#fffdf7] hover:bg-[#1a241c]',
+    amber: 'border-amber bg-amber text-[#fffdf7] hover:bg-amber-dim',
     ghost: 'border-ink-600 bg-transparent text-paper hover:border-paper-dim hover:bg-ink-800',
     danger: 'border-fail/60 bg-transparent text-fail hover:bg-fail/10',
   }[variant];
@@ -34,7 +34,7 @@ export function Button({ variant = 'ghost', small, className, ...p }: BtnProps) 
 
 export function LinkButton({ variant = 'ghost', small, className, ...p }: LinkProps & { variant?: 'primary' | 'ghost' | 'amber'; small?: boolean }) {
   const size = small ? 'px-2.5 py-1 text-xs' : 'px-4 py-2 text-sm';
-  const v = { primary: 'border-cyan bg-cyan text-ink-950 hover:bg-[#5cf0e1]', amber: 'border-amber bg-amber text-ink-950 hover:bg-[#ffc85e]', ghost: 'border-ink-600 text-paper hover:border-paper-dim hover:bg-ink-800' }[variant];
+  const v = { primary: 'border-[#263429] bg-[#263429] text-[#fffdf7] hover:bg-[#1a241c]', amber: 'border-amber bg-amber text-[#fffdf7] hover:bg-amber-dim', ghost: 'border-ink-600 text-paper hover:border-paper-dim hover:bg-ink-800' }[variant];
   return <Link className={cx('inline-flex items-center justify-center gap-2 border font-medium transition-colors', size, v, className)} {...p} />;
 }
 
@@ -127,10 +127,10 @@ export function Empty({ title, children, action }: { title: string; children?: R
 
 export function PageHeader({ eyebrow, title, children }: { eyebrow?: ReactNode; title: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-ink-700 pb-5">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-ink-600 pb-6 pt-4 md:pt-8">
       <div>
         {eyebrow && <div className="mb-1 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-mute">{eyebrow}</div>}
-        <h1 className="text-2xl font-semibold tracking-tight text-paper">{title}</h1>
+        <h1 className="page-title">{title}</h1>
       </div>
       <div className="flex items-center gap-2">{children}</div>
     </div>

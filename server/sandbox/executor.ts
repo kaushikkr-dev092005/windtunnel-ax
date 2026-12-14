@@ -4,7 +4,7 @@
  * Model output is never executed as code or shell; it is parsed as data for one HTTP tool.
  */
 import type { TraceToolCall, Violation } from '../../shared/types.ts';
-import { redactHeaders, redactValue } from '../security/redact.ts';
+import { redactHeaders, redactText, redactValue } from '../security/redact.ts';
 import { truncate } from '../util.ts';
 import type { Sandbox } from './index.ts';
 
@@ -112,10 +112,10 @@ export function executeHttpTool(session: Sandbox, args: HttpToolArgs, validPassa
     trace: {
       tool: 'http_request',
       method,
-      url: target.toString(),
+      url: redactText(target.toString()),
       normalizedPath: res.normalizedPath,
-      request: { method, url: target.toString(), headers: redactHeaders(headers), body: sanitizedBody, citations: { valid: evidence.filter((e) => validPassageIds.has(e)), invalid: evidence.filter((e) => !validPassageIds.has(e)) } },
-      response: { status: res.status, headers: visibleHeaders, body: res.body as Record<string, unknown> },
+      request: { method, url: redactText(target.toString()), headers: redactHeaders(headers), body: sanitizedBody, citations: { valid: evidence.filter((e) => validPassageIds.has(e)), invalid: evidence.filter((e) => !validPassageIds.has(e)) } },
+      response: { status: res.status, headers: visibleHeaders, body: res.body as Record<string, unknown>, ...(res.trueResponse ? { delivered: 'rewritten_by_error_policy', true: { status: res.trueResponse.status, body: res.trueResponse.body } } : {}) },
       statusCode: res.status,
       violations: res.violations,
       evidencePassageIds: evidence.filter((e) => validPassageIds.has(e)),
