@@ -77,5 +77,6 @@ export default defineConfig({
       '@server': `${root}server`,
     },
   },
-  build: { sourcemap: true },
+  // Fonts are always emitted as files: the production CSP (default-src 'self') blocks data: font URLs.
+  build: { sourcemap: true, assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/i.test(file) ? false : undefined) },
 });
